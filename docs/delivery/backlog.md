@@ -1,6 +1,6 @@
 # Engineering backlog
 
-**Chapters 00–02 are implemented and accepted for advancement; CL-03-01–07 locally verified with Chapter 03 owner review pending; see [current status](status.md) and [build log](build-log.md).** This is an execution index, not evidence of completed implementation. Detailed implementation and acceptance requirements live at each linked chapter. Sizes indicate relative complexity only. Cloud tasks are optional separate-repository work.
+**Chapters 00–02 are implemented and accepted for advancement; CL-03-01–07 locally verified with Chapter 03 owner review pending; see [current status](status.md) and [build log](build-log.md).** This is an execution index, not evidence of completed implementation. Detailed implementation and acceptance requirements live at each linked chapter. Sizes indicate relative complexity only. Cloud tasks are optional separate-repository work. The [full-project review](../reviews/full-project-review-2026-11-02.md) adds cross-cutting follow-ups REV-01–REV-10 below; they are review findings, not authorized chapter tasks.
 
 This table preserves the original 84 numbered chapter tasks. The [16-task Minecraft management track](minecraft-track.md) adds F0 → F1 → F2 → F2.5 → F3 before new CL-04 bot work; F0 CL-F0-01–02 are locally verified with review prepared; F1 CL-F1-01–03 are locally verified with review prepared; F2 is now locally authorized/in progress at CL-F2-01 with a runnable pending-identity prototype; F2.5/F3 local capability development is now authorized by the VPS-management request; live operation/release gates remain. F1 depends on 00–01/F0, not bots or model routing. See [reconciliation](unified-reconciliation.md) for reuse and exact scope.
 
@@ -92,6 +92,23 @@ Each original chapter is a conservative dependency chain of seven reviewable tas
 | [CL-11-05](../chapters/11-cloud-implementation.md) | Managed operations and support | CL-11-04 | L | Not started |
 | [CL-11-06](../chapters/11-cloud-implementation.md) | Optional hybrid beta | CL-11-05 | L | Not started |
 | [CL-11-07](../chapters/11-cloud-implementation.md) | Private beta and launch gate | CL-11-06 | L | Not started |
+
+## Cross-cutting review follow-ups (2026-11-02)
+
+Source: [full-project review](../reviews/full-project-review-2026-11-02.md). These are review findings, not chapter tasks; IDs are stable for tracking and do not grant authorization. Each item should be scheduled inside the phase that owns the affected code, or as an explicitly authorized maintenance step.
+
+| Task | Work item | Severity | Owning phase/task | State |
+| --- | --- | --- | --- | --- |
+| REV-01 | Verify, review, commit and push the CL-03-07 runtime/test work; stop describing it as unrelated | High | CL-03-07 | Planned — verification gate |
+| REV-02 | Add explicit trusted-proxy configuration and per-client rate-limit/audit address tests | High | Chapter 01 / F1 API | Planned |
+| REV-03 | Make operation/enrollment limits reclaimable; add enrollment dedupe and an audited retention job | High | CL-F2-01 / F2.5 | Planned |
+| REV-04 | Report observation freshness truthfully in the operation result and UI message | High | CL-F1-03 / F2 | Planned |
+| REV-05 | Narrow child grants to observation and approved-preset launch; enforce own/preset mission control | Medium-high | CL-01-05 / CL-05-05 | Planned |
+| REV-06 | Order enrollment/server pages by recency and allow withdrawal of pending requests | Medium | CL-F2-01 | Planned |
+| REV-07 | Type-check the permission registry and test it against migration seeds | Medium | CL-00-07 / CL-01-01 | Planned |
+| REV-08 | Make status the single authorization source; add a drift check for backlog/status contradictions | Medium | REC-01 / CL-00-07 | Planned |
+| REV-09 | Run the dashboard browser suite in CI and add a `verify:all` umbrella command | Medium | CL-00-06 | Planned |
+| REV-10 | Resolve D-01, add licence/notices and generate an SBOM in CI | Medium | CL-09-06 | Planned |
 
 CL-F25-01 checkpoints A/B now include private trust, Hosts UI and a real local inventory/reconnect prototype. Signed effect commands remain open; next local task is CL-F25-02 template plans and constrained broker, with F2/F25 release gates retained. See [Hosts handoff](handoffs/F25-hosts.md).
 
