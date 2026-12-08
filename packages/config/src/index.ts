@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { BlockList, isIP } from "node:net";
 import pino, { type Logger } from "pino";
 import { z } from "zod";
 
@@ -134,12 +135,64 @@ const schema = z
       .enum(["fatal", "error", "warn", "info", "debug", "silent"])
       .default("info"),
     CRAFTLAYER_API_ORIGIN: z.url().default("http://127.0.0.1:4000"),
+    /**
+     * Comma-separated IP addresses or CIDR ranges of the single reverse-proxy hop
+     * (the web container) allowed to supply the client address in X-Forwarded-For.
+     * Unset means no proxy is trusted and the socket peer is the client.
+     */
+    CRAFTLAYER_TRUST_PROXY: z
+      .string()
+      .max(1024)
+      .transform((value) => value.split(",").map((entry) => entry.trim()))
+      .refine(
+        (entries) => entries.length > 0 && entries.every(isProxyRange),
+        "requires IP addresses or CIDR ranges",
+      )
+      .optional(),
   })
   .refine(
     (c) => Boolean(c.CRAFTLAYER_SMTP_URL) === Boolean(c.CRAFTLAYER_SMTP_FROM),
     { message: "Configure both SMTP URL and sender" },
   );
 export type ServerConfig = z.infer<typeof schema>;
+function parseRange(entry: string) {
+  const [address = "", prefix, ...rest] = entry.split("/");
+  const family = isIP(address);
+  if (!family || rest.length) return undefined;
+  const type = family === 4 ? ("ipv4" as const) : ("ipv6" as const);
+  if (prefix === undefined) return { address, prefix: undefined, type };
+  const bits = Number(prefix);
+  if (!/^\d{1,3}$/.test(prefix) || bits > (family === 4 ? 32 : 128))
+    return undefined;
+  return { address, prefix: bits, type };
+}
+function isProxyRange(entry: string) {
+  return parseRange(entry) !== undefined;
+}
+/**
+ * Builds a Fastify `trustProxy` predicate that trusts only the immediate peer
+ * (hop 0) and only when it is inside one of the configured ranges. The client
+ * address is then the last X-Forwarded-For entry, which the trusted proxy's own
+ * upstream edge wrote; addresses a client prepends further left are ignored.
+ */
+export function proxyTrust(ranges: readonly string[]) {
+  const list = new BlockList();
+  for (const entry of ranges) {
+    const range = parseRange(entry);
+    if (!range) throw new Error("Invalid trusted proxy range; values omitted");
+    if (range.prefix === undefined) list.addAddress(range.address, range.type);
+    else list.addSubnet(range.address, range.prefix, range.type);
+  }
+  return (address: string, hop: number) => {
+    if (hop !== 0) return false;
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
+    const candidate = mapped ?? address;
+    const family = isIP(candidate);
+    return (
+      family !== 0 && list.check(candidate, family === 4 ? "ipv4" : "ipv6")
+    );
+  };
+}
 export function parseServerConfig(
   env: Record<string, string | undefined>,
 ): ServerConfig {

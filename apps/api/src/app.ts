@@ -1,5 +1,6 @@
+import { isIP } from "node:net";
 import { AuthError, type IdentityService } from "@craftlayer/auth";
-import { newRequestId } from "@craftlayer/config";
+import { newRequestId, proxyTrust } from "@craftlayer/config";
 import { healthSchema } from "@craftlayer/contracts";
 import { ProviderError } from "@craftlayer/providers";
 import swagger from "@fastify/swagger";
@@ -50,6 +51,8 @@ export async function buildApp(options: {
   publicUrl?: string;
   /** True only when private HTTPS entry and required MFA are both configured. */
   remoteManagement?: boolean;
+  /** Addresses or CIDR ranges of the one proxy hop trusted for X-Forwarded-For; default none. */
+  trustProxy?: readonly string[];
 }) {
   const app = Fastify({
     bodyLimit: 16384,
@@ -58,7 +61,24 @@ export async function buildApp(options: {
     genReqId: newRequestId,
     requestIdHeader: false,
     logger: false,
+    ...(options.trustProxy?.length
+      ? { trustProxy: proxyTrust(options.trustProxy) }
+      : {}),
   }).withTypeProvider<ZodTypeProvider>();
+  // A trusted proxy that forwards a malformed client address is refused rather
+  // than letting arbitrary text become a rate-limit or audit source.
+  if (options.trustProxy?.length)
+    app.addHook("onRequest", async (request, reply) => {
+      if (isIP(request.ip)) return;
+      void reply.code(400).send({
+        error: {
+          code: "CLIENT_ADDRESS_INVALID",
+          message: "The forwarded client address is invalid.",
+          request_id: request.id,
+        },
+      });
+      return reply;
+    });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   await app.register(swagger, {

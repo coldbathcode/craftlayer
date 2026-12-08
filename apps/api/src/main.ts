@@ -186,6 +186,9 @@ try {
     nodes,
     deployments,
     publicUrl: config.CRAFTLAYER_PUBLIC_URL,
+    ...(config.CRAFTLAYER_TRUST_PROXY
+      ? { trustProxy: config.CRAFTLAYER_TRUST_PROXY }
+      : {}),
     remoteManagement:
       config.CRAFTLAYER_REQUIRE_MFA === "true" &&
       config.CRAFTLAYER_PUBLIC_URL.startsWith("https://"),

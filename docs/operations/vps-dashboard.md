@@ -6,6 +6,7 @@ Status: deployed on 2026-11-08 at commit `ca524ec` as Compose project `craftlaye
 
 - The same Compose stack as local development (postgres, redis, migrate, api, worker, web) runs as its own project on the VPS, with the web edge published on `127.0.0.1:3000` only.
 - `tailscale serve` on the host terminates HTTPS with a certificate for the machine's tailnet name and proxies to that loopback port. No firewall change, no public listener.
+- `tailscale serve` sets `X-Forwarded-For` to the tailnet client address. The API trusts that header only from its direct private-network peer (the web container, `CRAFTLAYER_TRUST_PROXY`), so sign-in and reset limits, lockout and denial audit are per client rather than one shared bucket. Requests made straight to `127.0.0.1:3000` on the VPS can still choose their own forwarded address; only host users can make those.
 - `CRAFTLAYER_PUBLIC_URL` is the tailnet HTTPS address, so cookies are `Secure` and the Origin check matches. `CRAFTLAYER_REQUIRE_MFA=true`, so every adult must enrol an authenticator at first sign-in.
 - The dashboard's own database is meant to get a nightly `pg_dump` kept on the VPS. The job has run on the VPS since 2026-11-12 (see [Dashboard database backup](#dashboard-database-backup-master-plan-a1)); pulling the dumps to the owner's Mac waits for D2.
 - Memory limits stay as in Compose (postgres 512 MB, web 512 MB, api/worker 256 MB each, redis 128 MB) so the dashboard cannot starve the game server, which keeps its 3 GB.

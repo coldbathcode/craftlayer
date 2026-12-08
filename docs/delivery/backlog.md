@@ -100,7 +100,7 @@ Source: [full-project review](../reviews/full-project-review-2026-11-02.md). The
 | Task | Work item | Severity | Owning phase/task | State |
 | --- | --- | --- | --- | --- |
 | REV-01 | Verify, review, commit and push the CL-03-07 runtime/test work; stop describing it as unrelated | High | CL-03-07 | Planned — verification gate |
-| REV-02 | Add explicit trusted-proxy configuration and per-client rate-limit/audit address tests | High | Chapter 01 / F1 API | Planned |
+| REV-02 | Add explicit trusted-proxy configuration and per-client rate-limit/audit address tests | High | Chapter 01 / F1 API | Implemented on branch `agent/2-proxy-trust` (issue #2): default-off `CRAFTLAYER_TRUST_PROXY`, Compose trusts its private networks for one hop; review pending |
 | REV-03 | Make operation/enrollment limits reclaimable; add enrollment dedupe and an audited retention job | High | CL-F2-01 / F2.5 | Planned |
 | REV-04 | Report observation freshness truthfully in the operation result and UI message | High | CL-F1-03 / F2 | Planned |
 | REV-05 | Narrow child grants to observation and approved-preset launch; enforce own/preset mission control | Medium-high | CL-01-05 / CL-05-05 | Planned |
