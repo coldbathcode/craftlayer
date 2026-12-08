@@ -7,6 +7,7 @@ import {
 } from "./access.js";
 import {
   agentTokenPermissions,
+  childWorldPermissions,
   organizationPermissions,
   rolePermissions,
 } from "./permissions.js";
@@ -106,6 +107,34 @@ describe("permission/account/scope matrix", () => {
       },
     ];
     expect(canAccess(p, "preset:launch", world)).toBe(false);
+  });
+  it("gives a child's assigned world observation and preset launch, never world-wide mission control (RV-05)", () => {
+    expect([...childWorldPermissions].sort()).toEqual(
+      [
+        "agent:read",
+        "environment:read",
+        "event:read",
+        "mission:read",
+        "preset:launch",
+        "project:read",
+      ].sort(),
+    );
+    const p: Authority = {
+      ...principal("child"),
+      grants: childWorldPermissions.map((permission) => ({
+        permission,
+        projectId: "project",
+        environmentId: "world",
+      })),
+    };
+    for (const permission of childWorldPermissions)
+      expect(canAccess(p, permission, world)).toBe(true);
+    for (const permission of [
+      "mission:pause",
+      "mission:cancel",
+      "stop:request",
+    ])
+      expect(canAccess(p, permission, world)).toBe(false);
   });
   it("does not turn a world-only assignment into authority over the full project", () => {
     expect(canAccess(principal("operator"), "mission:execute", project)).toBe(

@@ -161,6 +161,20 @@ export type Permission =
   | OrganizationPermission
   | (typeof instancePermissions)[number];
 export const childPermissions: readonly string[] = rolePermissions.child;
+/** The only scoped grants a child account may hold, one set per assigned Minecraft
+ * world: observation plus approved-preset launch. The child role ceiling also names
+ * mission:pause, mission:cancel and stop:request, but those must never be granted
+ * world-wide: a world grant would let a child pause, cancel or stop missions an
+ * adult started there (RV-05). A child's control of its own or preset-originated
+ * missions is enforced per mission by the mission service, not by a world grant. */
+export const childWorldPermissions = [
+  "project:read",
+  "environment:read",
+  "mission:read",
+  "agent:read",
+  "event:read",
+  "preset:launch",
+] as const satisfies readonly (typeof rolePermissions.child)[number][];
 export const builderDelegatedPermissions = [
   "mission:create",
   "mission:execute",

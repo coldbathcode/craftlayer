@@ -14,6 +14,7 @@ import {
   agentTokenPermissions,
   canAccess,
   childPermissions,
+  childWorldPermissions,
   narrowAgentAuthority,
   organizationPermissions,
   type Permission,
@@ -1796,7 +1797,9 @@ export class AuthService {
           target.account_type === "child" &&
           (!value.environmentId ||
             scope.environmentType !== "minecraft" ||
-            !childPermissions.includes(value.permission))
+            !(childWorldPermissions as readonly string[]).includes(
+              value.permission,
+            ))
         )
           throw new AuthError(
             400,
@@ -2453,9 +2456,7 @@ export class AuthService {
           [org, memberId],
         );
         for (const world of worlds)
-          for (const permission of childPermissions.filter(
-            (p) => p !== "organization:read",
-          ))
+          for (const permission of childWorldPermissions)
             await client.query(
               "insert into resource_grants(id,organization_id,membership_id,permission,project_id,environment_id) values($1,$2,$3,$4,$5,$6)",
               [

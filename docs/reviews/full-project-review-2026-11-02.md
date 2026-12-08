@@ -67,6 +67,8 @@ Proposed fix: include the resulting observation/freshness in the operation respo
 
 Proposed fix: split world-scoped child grants from adult mission control, keep observation and approved-preset launch, and enforce "own or preset-originated mission" in the mission service rather than relying on grants alone. Cover with a negative test in which a child attempts to pause an adult mission.
 
+Follow-up (issue #5, 2026-12-08): child world grants are now observation plus `preset:launch` only (`childWorldPermissions`), for new children and for explicit adult grants; migration 0042 removes mission control and stop grants that existing children hold and bumps their membership version. The runtime mission and stop services already deny every non-adult, which is stricter than "own or preset-originated"; that per-mission rule must be added when preset launch is implemented. Negative tests cover a child pausing, cancelling and stopping an adult's mission, including with legacy world grants.
+
 ### RV-06 — Order and deduplicate enrollment requests
 
 Both the server list and the pending-enrollment page use `order by id` over UUID primary keys, so display order is arbitrary and does not reflect recency. Duplicate submission is accepted and expires only implicitly.

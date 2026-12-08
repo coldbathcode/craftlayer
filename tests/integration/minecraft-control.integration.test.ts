@@ -209,6 +209,35 @@ describe("Minecraft registry tenant and operation boundary", () => {
       ).toBe(1);
     });
   });
+  it("removes an existing child's world-wide mission control on upgrade and keeps adult grants", async () => {
+    await tx(identity, "00000000-0000-4000-8000-00000000f101", async (c) => {
+      const grants = async (membership: string) =>
+        (
+          await c.query<{ permission: string }>(
+            "select permission from resource_grants where membership_id=$1 order by permission",
+            [membership],
+          )
+        ).rows.map((r) => r.permission);
+      expect(await grants("00000000-0000-4000-8000-00000000f107")).toEqual([
+        "mission:read",
+        "preset:launch",
+      ]);
+      expect(await grants("00000000-0000-4000-8000-00000000f109")).toEqual([
+        "mission:cancel",
+        "mission:pause",
+        "mission:read",
+        "preset:launch",
+        "stop:request",
+      ]);
+      const versions = (
+        await c.query<{ id: string; auth_version: number }>(
+          "select id,auth_version from memberships where id in ('00000000-0000-4000-8000-00000000f107','00000000-0000-4000-8000-00000000f109') order by id",
+        )
+      ).rows.map((r) => r.auth_version);
+      // Applied twice by the harness; the second run removes nothing more.
+      expect(versions).toEqual([2, 1]);
+    });
+  });
   it("registers once under concurrent replay with atomic operation, audit and outbox", async () => {
     const request = {
       environment_id: environment,
