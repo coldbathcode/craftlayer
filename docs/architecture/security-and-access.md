@@ -33,12 +33,14 @@ Threat actors include unauthenticated clients, malicious org members, child user
 | `preset:launch` | | A | S | delegated S | | assigned S |
 | `template:write`, `group:manage`, `agent:assign` | | A | S | template only S | | |
 | `preset:approve` | | A | | | | |
-| `mission:pause`, `mission:cancel` | | A | S | delegated S | | assigned S |
-| `stop:request` | I instance scope | A org scope | S | delegated S | | assigned Minecraft S |
+| `mission:pause`, `mission:cancel` | | A | S | delegated S | | own/preset mission only¹ |
+| `stop:request` | I instance scope | A org scope | S | delegated S | | own/preset mission only¹ |
 | `stop:clear` | I instance scope | A org scope | delegated S | | | |
 | `approval:decide`, `coding:execute`, `research:execute` | | delegated A | delegated S | delegated S | | |
 | `audit:read` | I instance audit | A | delegated S | | | |
 | `billing:read` | | Cloud only | | | | |
+
+¹ A child's assigned world carries only observation and `preset:launch` grants (`childWorldPermissions` in `packages/core/src/permissions.ts`); mission control is never granted world-wide, because a world grant would let a child pause, cancel or stop a mission an adult started there (review RV-05, migration 0042 removes such grants from existing children). The child role ceiling still names these permissions so the mission service can allow a child to stop its own or approved-preset missions once preset launch exists; until then every runtime mission and stop control denies non-adults.
 
 Instance Owner is an installation privilege, not an implicit membership in every org. Normal org data access requires membership or an explicit audited break-glass administrative path. Org Admin cannot grant instance ownership or modify instance policy. Org administrators may disable a membership in their own organization, not a global identity used by other organizations. Installation-level user disable is an explicitly privileged owner operation, with separate audit and recovery protections. Builder template edit does not grant template approval or execution.
 

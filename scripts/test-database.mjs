@@ -172,7 +172,14 @@ try {
     "-v",
     "ON_ERROR_STOP=1",
     "-c",
-    "INSERT INTO organizations(id,name) VALUES('00000000-0000-4000-8000-00000000f101','Prior management fixture'); INSERT INTO roles(id,organization_id,name,built_in) VALUES('00000000-0000-4000-8000-00000000f102','00000000-0000-4000-8000-00000000f101','viewer',true),('00000000-0000-4000-8000-00000000f103','00000000-0000-4000-8000-00000000f101','org_admin',true)",
+    "INSERT INTO organizations(id,name) VALUES('00000000-0000-4000-8000-00000000f101','Prior management fixture'); INSERT INTO roles(id,organization_id,name,built_in) VALUES('00000000-0000-4000-8000-00000000f102','00000000-0000-4000-8000-00000000f101','viewer',true),('00000000-0000-4000-8000-00000000f103','00000000-0000-4000-8000-00000000f101','org_admin',true);" +
+      // RV-05 upgrade fixture: a pre-0042 child holding world-wide mission control
+      // beside an adult holding the same grant, which the upgrade must keep.
+      " INSERT INTO projects(id,organization_id,name) VALUES('00000000-0000-4000-8000-00000000f104','00000000-0000-4000-8000-00000000f101','Prior child project');" +
+      " INSERT INTO environments(id,organization_id,project_id,name,type) VALUES('00000000-0000-4000-8000-00000000f105','00000000-0000-4000-8000-00000000f101','00000000-0000-4000-8000-00000000f104','Prior world','minecraft');" +
+      " INSERT INTO users(id,login,account_type,password_hash) VALUES('00000000-0000-4000-8000-00000000f106','prior_child','child','unused'),('00000000-0000-4000-8000-00000000f108','prior_adult','adult','unused');" +
+      " INSERT INTO memberships(id,organization_id,user_id) VALUES('00000000-0000-4000-8000-00000000f107','00000000-0000-4000-8000-00000000f101','00000000-0000-4000-8000-00000000f106'),('00000000-0000-4000-8000-00000000f109','00000000-0000-4000-8000-00000000f101','00000000-0000-4000-8000-00000000f108');" +
+      " INSERT INTO resource_grants(id,organization_id,membership_id,permission,project_id,environment_id) SELECT gen_random_uuid(),'00000000-0000-4000-8000-00000000f101',m,p,'00000000-0000-4000-8000-00000000f104','00000000-0000-4000-8000-00000000f105' FROM unnest(ARRAY['00000000-0000-4000-8000-00000000f107','00000000-0000-4000-8000-00000000f109']::uuid[]) m CROSS JOIN unnest(ARRAY['mission:read','preset:launch','mission:pause','mission:cancel','stop:request']) p",
   ]);
   for (let i = 0; i < 2; i++)
     run("pnpm", ["db:migrate"], { env: managementMigration, stdio: "inherit" });

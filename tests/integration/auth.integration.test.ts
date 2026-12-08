@@ -1389,6 +1389,39 @@ describe("password recovery and child onboarding", () => {
     await expect(
       auth.getEnvironment(session.cookieToken, orgId, other.id),
     ).rejects.toMatchObject({ status: 403 });
+    // RV-05: an assigned world gives observation and approved-preset launch only.
+    // World-wide mission control would let the child pause, cancel or stop a
+    // mission an adult started in that world.
+    const inWorld = {
+      kind: "environment" as const,
+      id: world.id,
+    };
+    for (const permission of [
+      "mission:read",
+      "agent:read",
+      "event:read",
+      "preset:launch",
+    ] as const)
+      await expect(
+        auth.authorize(session.cookieToken, orgId, permission, inWorld),
+      ).resolves.toBeTruthy();
+    for (const permission of [
+      "mission:pause",
+      "mission:cancel",
+      "stop:request",
+    ] as const) {
+      await expect(
+        auth.authorize(session.cookieToken, orgId, permission, inWorld),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        auth.addResourceGrant(ownerToken, orgId, {
+          membershipId: child.membership_id,
+          permission,
+          projectId: p.id,
+          environmentId: world.id,
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+    }
     await expect(
       auth.createChild(session.cookieToken, orgId, {
         login: "forbidden-child",
@@ -4962,6 +4995,55 @@ describe("registered worker authority and fenced effects", () => {
       } finally {
         await runtime.cleanup(f.org);
       }
+    }
+  });
+  it("denies a child pausing, cancelling or stopping an adult's mission even with legacy world grants", async () => {
+    // RV-05 negative journey: grants written directly, as a pre-fix child held them.
+    const f = await fixture();
+    try {
+      const child = await fixtureMember("child", f.org, true);
+      for (const permission of [
+        "mission:read",
+        "mission:pause",
+        "mission:cancel",
+        "stop:request",
+      ])
+        await grantFixture(
+          child.memberId,
+          permission,
+          f.project.id,
+          f.env.id,
+          f.org,
+        );
+      const before = await runtime.getMission(ownerToken, f.org, f.mission);
+      for (const command of ["pause", "cancel"] as const)
+        await expect(
+          runtime.missionControl(
+            child.token,
+            f.org,
+            f.mission,
+            command,
+            before.version,
+            crypto.randomUUID(),
+          ),
+        ).rejects.toMatchObject({ status: 403 });
+      for (const scope of [
+        { kind: "mission" as const, scope_id: f.mission },
+        { kind: "environment" as const, scope_id: f.env.id },
+      ])
+        await expect(
+          runtime.requestStop(child.token, f.org, {
+            ...scope,
+            reason: "Denied",
+          }),
+        ).rejects.toMatchObject({ status: 403 });
+      const after = await runtime.getMission(ownerToken, f.org, f.mission);
+      expect({ state: after.state, version: after.version }).toEqual({
+        state: before.state,
+        version: before.version,
+      });
+    } finally {
+      await runtime.cleanup(f.org);
     }
   });
   it("denies unauthorized stop scopes, marks unreachable workers and supports owner-only local stop without API or Redis", async () => {

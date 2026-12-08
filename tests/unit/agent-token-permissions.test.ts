@@ -4,6 +4,7 @@ import { agentTokenPermissionSchema } from "../../packages/contracts/src/index.j
 import {
   agentTokenPermissions,
   childPermissions,
+  childWorldPermissions,
   organizationPermissions,
 } from "../../packages/core/src/index.js";
 
@@ -59,5 +60,26 @@ describe("agent token permission allowlist", () => {
     ])
       expect(agentTokenPermissions).not.toContain(forbidden);
     expect(childPermissions).not.toContain("agent:connect");
+  });
+});
+describe("child world grants", () => {
+  it("narrows existing child grants to exactly the core child world set (RV-05)", () => {
+    const sql = readFileSync(
+      new URL(
+        "../../packages/db/migrations/0042_narrow_child_grants.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const literal = /g\.permission NOT IN \(([^)]+)\)/.exec(sql)?.[1];
+    expect(literal).toBeTruthy();
+    expect(
+      (literal ?? "")
+        .split(",")
+        .map((x) => x.trim().replace(/^'|'$/g, ""))
+        .sort(),
+    ).toEqual([...childWorldPermissions].sort());
+    for (const permission of childWorldPermissions)
+      expect(childPermissions).toContain(permission);
   });
 });
