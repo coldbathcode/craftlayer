@@ -89,6 +89,9 @@ services:
       CRAFTLAYER_CSRF_SECRET: ${CRAFTLAYER_CSRF_SECRET:?Run pnpm setup:local}
       CRAFTLAYER_PUBLIC_URL: ${CRAFTLAYER_PUBLIC_URL:-http://127.0.0.1:3000}
       CRAFTLAYER_REQUIRE_MFA: ${CRAFTLAYER_REQUIRE_MFA:-false}
+      # The API is reachable only on private Compose networks, so its direct peer is
+      # the web container (or another stack container): trust that one hop for X-Forwarded-For.
+      CRAFTLAYER_TRUST_PROXY: ${CRAFTLAYER_TRUST_PROXY:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

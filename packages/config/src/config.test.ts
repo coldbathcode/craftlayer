@@ -1,6 +1,6 @@
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { createLogger, parseServerConfig } from "./index.js";
+import { createLogger, parseServerConfig, proxyTrust } from "./index.js";
 
 const valid = {
   DATABASE_URL: "postgres://craftlayer_runtime:canary@localhost/test",
@@ -106,4 +106,39 @@ it("worker configuration rejects database, identity and provider authority", asy
     expect(() =>
       parseWorkerConfig({ ...base, [key]: "fixture-must-be-rejected" }),
     ).toThrow("separation");
+});
+
+describe("trusted proxy setting", () => {
+  it("is off by default and accepts only IP addresses or CIDR ranges", () => {
+    expect(parseServerConfig(valid).CRAFTLAYER_TRUST_PROXY).toBeUndefined();
+    expect(
+      parseServerConfig({
+        ...valid,
+        CRAFTLAYER_TRUST_PROXY: "172.16.0.0/12, 10.0.0.7,fd00::/8",
+      }).CRAFTLAYER_TRUST_PROXY,
+    ).toEqual(["172.16.0.0/12", "10.0.0.7", "fd00::/8"]);
+    for (const value of [
+      "true",
+      "1",
+      "",
+      "uniquelocal",
+      "10.0.0.0/33",
+      "10.0.0.0/8/1",
+      "10.0.0.0/x",
+      "web",
+    ])
+      expect(() =>
+        parseServerConfig({ ...valid, CRAFTLAYER_TRUST_PROXY: value }),
+      ).toThrow("Invalid server configuration");
+  });
+  it("trusts only the immediate peer inside a configured range", () => {
+    const trust = proxyTrust(["172.16.0.0/12", "fd00::1"]);
+    expect(trust("172.18.0.5", 0)).toBe(true);
+    expect(trust("::ffff:172.18.0.5", 0)).toBe(true);
+    expect(trust("fd00::1", 0)).toBe(true);
+    expect(trust("172.18.0.5", 1)).toBe(false);
+    expect(trust("203.0.113.7", 0)).toBe(false);
+    expect(trust("127.0.0.1", 0)).toBe(false);
+    expect(trust("garbage", 0)).toBe(false);
+  });
 });
