@@ -87,6 +87,8 @@ README describes CL-03-07 as the next authorized task and says F2 onward needs a
 
 Proposed fix: keep `status.md` as the single current checkpoint, have README/backlog/track link to it for authorization state instead of restating it, and add a documentation check that rejects a backlog "Not started" state for a task that status describes as implemented or in progress.
 
+Follow-up (issue #8, 2026-12-09): the master plan's [status board](../plan/STATUS.md#authorization-and-next-step) had already become the quick view that `status.md` defers to, so its new "Authorization and next step" section is the single source rather than `status.md`, which stays the dated checkpoint history. README, the documentation map, roadmap, backlog and track link to it and no longer restate authorization. `scripts/check-plan-drift.mjs` (run by `pnpm docs:check`) rejects restated authorization, a missing board link, and a backlog or track "Not started"/"Planned" row for a task named in a `status.md` heading or carried by a board step or milestone that is In progress, Built or Done (through the master plan relationship table or a plan file's "Maps to" column). Tables or rows it cannot read are errors, and negated restrictions ("is not authorized") are allowed.
+
 ### RV-09 — Run the dashboard browser suite in CI
 
 `tests/e2e/servers.spec.ts` skips unless `CRAFTLAYER_SERVER_E2E=1`, and only `scripts/test-server-ui.mjs` sets that up. CI runs `test:e2e` but not `test:server-ui`, so the dashboard journey never executes on a pull request.

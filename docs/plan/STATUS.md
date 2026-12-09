@@ -1,6 +1,6 @@
 # Plan status board
 
-Part of the [master plan](../MASTER_PLAN.md). **Last updated:** 2026-11-15. States are defined in [how to run the plan](RUNNING.md). Detailed engineering history stays in the [delivery status](../delivery/status.md) and [build log](../delivery/build-log.md).
+Part of the [master plan](../MASTER_PLAN.md). **Last updated:** 2026-12-09 (authorization section added). States are defined in [how to run the plan](RUNNING.md). Detailed engineering history stays in the [delivery status](../delivery/status.md) and [build log](../delivery/build-log.md).
 
 ## Where we are right now
 
@@ -13,6 +13,15 @@ Part of the [master plan](../MASTER_PLAN.md). **Last updated:** 2026-11-15. Stat
 - **AI agents:** read-only access works end to end (C1, C2), and agents can now *ask* for typed actions that an adult approves or declines (C3, built 2026-11-08); an approved request becomes a pending server action that waits for the node (A2). Only from the owner's machine until A1.
 - **Next milestone:** [G — AI player harness](G-ai-player.md). G0–G9 built. G10 local runs pass 6/6, including in-game owner chat from a real second client. The family server has had the ViaVersion/ViaBackwards bridge since 2026-11-15 (decision 13). The worker is on the VPS (since 2026-11-15), waiting for its host key. Waiting on the owner: the worker host key, and a model service key for the paid runs (OpenRouter, Kong or a direct provider).
 - **Server helper (node agent):** running on the VPS since the owner approved the host on 2026-11-12 ("Family VPS", checking in every ten seconds). The owner-approved restart on 2026-11-12 (19:00–19:02 UTC, nobody playing) turned on the private control channel and installed the asking-to-join plugin; the helper is configured to report status, read knocks, turn the server on and off and take backups. It does none of that until the owner chooses **Use this host** for the server on the Hosts page.
+
+## Authorization and next step
+
+This section is the only place that states what is authorized and what comes next. The README, documentation map, roadmap, backlog, Minecraft track and delivery status link here instead of restating it, and `pnpm docs:check` (`scripts/check-plan-drift.mjs`) fails when they drift.
+
+- **Authorized for local engineering:** milestones A–E and G of the [master plan](../MASTER_PLAN.md), which carry the F2, F2.5 and F3 tasks of the [Minecraft track](../delivery/minecraft-track.md) and Chapter 04 as mapped in its [relationship table](../MASTER_PLAN.md#relationship-to-existing-chapters). Step G0 (2026-11-15) accepted the Chapter 03 review and authorized G ([ADR 0051](../architecture/decisions/0051-ai-player-harness.md)).
+- **Still gated:** Chapters 05 onward, including F2b/F2c helper bots, until the owner authorizes them; Cloud (Chapters 10–11) in a separate repository only.
+- **Production:** no step authorizes VPS, world or game-server changes by itself. Each VPS-touching step names the owner approval it needs; the [owner decisions](#owner-decisions) below record those given.
+- **Next step:** the milestone table below; today that is Milestone G (the owner's keys for paid runs and the worker host key, then a supervised family-world session). Open review follow-ups REV-01–REV-10 are tracked in the [backlog](../delivery/backlog.md#cross-cutting-review-follow-ups-2026-11-02).
 
 ## Milestones
 
@@ -121,3 +130,4 @@ Decided on 2026-11-08 unless noted.
 - 2026-11-15 — G4–G9 built: AI player worker, skills, brain, memory, dashboard screen and MCP tools (ADR 0054). G10 local: end-to-end PASS 4/4 with Ollama gemma4 on the 26.3 test world; Stop in 1 s.
 - 2026-11-15 — G10 readiness (ADR 0055): family server restarted once with the owner's approval (about 1 min 40 s, nobody online). Cold copy of the world verified file by file and encrypted to the owner's Mac, then ViaVersion/ViaBackwards installed (decision 13). Built: Model services card, direct OpenAI/Gemini/Anthropic, OpenRouter catalog fix, Spending tab with CSV, worker image and Compose overlay, in-game owner chat proven with a real second client.
 - 2026-11-15 — VPS updated to `1790652` with the owner's go-ahead: migrations 0038–0041, protected provider files (OpenRouter with 6 approved models, paid models capped at $2/hour for the instance), and the AI player worker running and waiting for its host key. The worker reaches the API and the game port (`host.docker.internal:25566`) but not RCON; the API reaches OpenRouter. Game container and listeners unchanged.
+- 2026-12-09 — Added the "Authorization and next step" section as the single statement of authorization and the next step; other entry documents now link here and `pnpm docs:check` rejects drift (issue #8, review finding RV-08).

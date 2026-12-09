@@ -1,8 +1,8 @@
 # Current delivery status
 
-Last updated: 2026-11-12.
+Last updated: 2026-12-09.
 
-**The [master plan](../MASTER_PLAN.md) now sets order and user outcome; its [status board](../plan/STATUS.md) is the quick view of where everything stands.** This file keeps the detailed engineering checkpoint history.
+**The [master plan](../MASTER_PLAN.md) now sets order and user outcome; its [status board](../plan/STATUS.md) is the quick view of where everything stands, and its [authorization section](../plan/STATUS.md#authorization-and-next-step) is the only current statement of what is authorized and what comes next.** This file keeps the detailed engineering checkpoint history; a "next" or authorization remark inside a dated entry below was true when written and may since have changed.
 
 ## Master plan A–C build-out — 2026-11-12
 
@@ -345,3 +345,7 @@ VPS SSH target/account, client/player identity and EULA acknowledgement are requ
 ## REV-06 — server page order and request withdrawal (issue #6), 2026-12-09
 
 Still present on `main` at `31d1aec`: the server list was paged `order by id` over random UUIDs, and a pending identity request could not be withdrawn (history ordering and duplicate refusal were already done). The server list now pages by `(created_at,id)` with the existing UUID cursor. A `player:enroll` holder can withdraw a pending, unexpired request as a durable, idempotent management operation (`Idempotency-Key` required); SQL 0043 records it in a new append-only table so enrollment rows stay immutable, history shows `withdrawn`, and the name and budget slot are freed. Audit event `server.identity_enrollment_withdrawn`. Dashboard shows a Withdraw button. Restart server pagination after upgrade. Results are in the pull request. No identity verification, access or production change.
+
+## REV-08 — single authorization source and plan drift check (issue #8), 2026-12-09
+
+Still present on `main` at `c46ce9e`: README, the documentation map, roadmap, backlog and Minecraft track each restated authorization written at different times (CL-03-07 as the next authorized task, F2 "after explicit authorization", Chapter 03 review "pending" after G0 accepted it), CL-04-01–07 were "Not started" while master plan steps G1–G10 that carry them are built or in progress, and REV-03/04/06/09 were "Planned" after their checkpoints below. The status board now has an "Authorization and next step" section as the only current statement; those documents link to it, and their stale task and review rows were corrected, with merged pull requests #10–#13 recorded. `scripts/check-plan-drift.mjs`, run by `pnpm docs:check`, rejects a missing board link, a present-tense authorization statement outside sections headed "historical", and a backlog or track row left "Not started"/"Planned" for a task named in a heading here or carried by a board step marked In progress, Built or Done. Against unmodified `main` it reports 24 errors; after the change it passes. Documentation and checks only; no application or production change. Review round 1 (2026-12-09): the check now also reads the master plan's relationship table (step ranges such as A2–A3, milestone letters such as D, task ranges such as CL-F25-03 to CL-F25-05), parses table rows with any valid spacing, fails closed on a required table or row it cannot read, and allows negated restrictions such as "Chapter 05 is not authorized". That surfaced CL-F2-04 and CL-F25-05, now marked as carried by milestones D and E.
