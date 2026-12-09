@@ -4,7 +4,7 @@
 
 One self-hostable Core for safe family Minecraft management and coordinated AI agents. The immediate plan is preserving/adopting the existing server, verified player access/backups, then secure Docker provisioning; agent, coding and research capabilities remain on the roadmap.
 
-**Chapters 00–02 are implemented and verified locally.** This preview includes private local accounts, owner setup/recovery, organization roles and scoped access, adult invitations, child accounts, sessions/audit, an account console, typed API contracts and the private Docker stack. The server provider gateway adds encrypted connections, conservative routing, persistent stop and durable budgets. Simulation fleet/runtime tasks CL-03-01–07 are locally verified, including restart, Redis loss and worker crash/partition drills; owner review is pending. F0 preservation tooling and the F1 local read-only server dashboard/API are implemented; live adoption, verified player access/backups, provisioning and bots remain gated.
+**Chapters 00–02 are implemented and verified locally.** This preview includes private local accounts, owner setup/recovery, organization roles and scoped access, adult invitations, child accounts, sessions/audit, an account console, typed API contracts and the private Docker stack. The server provider gateway adds encrypted connections, conservative routing, persistent stop and durable budgets. The Chapter 03 simulation fleet runtime is verified locally, including restart, Redis loss and worker crash/partition drills, and its review was accepted on 2026-11-15. Family server management and the AI player harness are being built in the order set by the [master plan](docs/MASTER_PLAN.md). Authorization and the next step are stated only on the [status board](docs/plan/STATUS.md#authorization-and-next-step).
 
 Core must work without CraftLayer Cloud, an entitlement service or required telemetry. Cloud remains a separate future service consuming public Core interfaces.
 
@@ -51,9 +51,9 @@ Foundation browser/stack checks require the running stack. Database, identity UI
 - [Current status](docs/delivery/status.md) and [build log](docs/delivery/build-log.md): exact stopping point and evidence.
 - [Roadmap](docs/delivery/roadmap.md) and [original chapter backlog](docs/delivery/backlog.md): twelve chapter specifications with dependencies and acceptance criteria.
 - [AGENTS.md](AGENTS.md): shared Codex/Claude Code instructions; Claude Code also reads [CLAUDE.md](CLAUDE.md).
-- [F1 handoff](docs/delivery/handoffs/F1-control-plane.md) and [management runbook](docs/development/minecraft-management.md): local dashboard/API, approved sources, evidence and the next F2 authorization boundary.
+- [F1 handoff](docs/delivery/handoffs/F1-control-plane.md) and [management runbook](docs/development/minecraft-management.md): local dashboard/API, approved sources and evidence.
 
-**Every build step updates the plan, commits and pushes to `main`.** This is the user's standing instruction. [Current status](docs/delivery/status.md) records the evidence. Chapter 03 is locally verified with a [review prepared](docs/reviews/03-fleet-engine.md); Chapter 04 remains separately gated. The Minecraft implementation sequence is in the current status. [Unified reconciliation](docs/delivery/unified-reconciliation.md) and the [Minecraft track](docs/delivery/minecraft-track.md) define F0–F3; F0 local tooling and F1 read-only implementation have reviews prepared. F2/F2.5/F3 local capability development is authorized. Current fixture-verified work includes node trust, Hosts/deployment previews, signed command dispatch and outbound polling, and durable receipt delivery recovery. Installed execution and real identity/access, approval, storage, game, backup and restore qualification remain open. All Contabo operations need separate authorization.
+**Every build step updates the plan, commits and pushes to `main`.** This is the user's standing instruction. Authorization and the next step are stated only on the [status board](docs/plan/STATUS.md#authorization-and-next-step); this README does not restate them. [Current status](docs/delivery/status.md) and the [build log](docs/delivery/build-log.md) keep the dated engineering evidence. [Unified reconciliation](docs/delivery/unified-reconciliation.md) and the [Minecraft track](docs/delivery/minecraft-track.md) define F0–F3, which the master plan reorders into milestones A–E. Production and VPS operations always need the owner's separate approval.
 
 ## Milestones
 
@@ -62,9 +62,9 @@ Foundation browser/stack checks require the running stack. Database, identity UI
 | Foundation | 00 | Implemented and verified; review evidence available |
 | Secure accounts | 01 | Implemented and verified; accepted for advancement |
 | Provider gateway | 02 | Implemented and verified; accepted for advancement |
-| Fleet runtime | 03 | Six tasks verified; final fault/restart review remains |
-| Family management | F0–F3 | F0 tools + F1 local observation dashboard implemented; access/backups/provisioning/lifecycle remain planned |
-| Minecraft vertical slice | 04–06 | Planned: dashboard/Kid Mode and 2–3 cooperating bots |
+| Fleet runtime | 03 | Implemented and verified; [review](docs/reviews/03-fleet-engine.md) accepted 2026-11-15 |
+| Family management | F0–F3 | Reordered into master plan milestones A–E; state on the [status board](docs/plan/STATUS.md) |
+| Minecraft vertical slice | 04–06 | Chapter 04 carried by master plan milestone G (state on the status board); 05–06 planned: Kid Mode and 2–3 cooperating bots |
 | Extensible Core | 07–08 | Planned: more providers, isolated coding and cited research |
 | Self-hosted release | 09 | Planned: backups, upgrades, release images and security review |
 | Separate Cloud | 10–11 | Design first; optional implementation in another repository |
@@ -77,4 +77,4 @@ Source: [coldbathcode/craftlayer](https://github.com/coldbathcode/craftlayer). L
 
 Apache-2.0 remains the blueprint's candidate license; it has not been adopted and no license grant is made here. Dependency/license review and the final choice remain release decisions. Domain/trademark clearance, game compatibility, real provider behavior and Cloud pricing remain in [the risk register](docs/delivery/risks-and-decisions.md).
 
-The current delivery priority is a separate playable VPS test server. `pnpm minecraft:playtest:prepare` prepares a pinned Java-only Compose bundle without accepting EULA or starting anything. See the [playtest guide](docs/development/minecraft-playtest.md) for the target/identity/storage/recovery steps before deployment.
+For the separate playable VPS server, `pnpm minecraft:playtest:prepare` prepares a pinned Java-only Compose bundle without accepting EULA or starting anything. See the [playtest guide](docs/development/minecraft-playtest.md) for the target/identity/storage/recovery steps before deployment.

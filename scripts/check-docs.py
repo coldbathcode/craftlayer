@@ -11,6 +11,9 @@ from pathlib import Path
 import re
 import sys
 
+sys.dont_write_bytecode = True  # keep the tree clean when imported from scripts/
+import plan_drift  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_HASH = '97a94d4e2b69ec79b8fbf885f68213f8724313d438e29089357e99195b1bb8d2'
 LINK = re.compile(r'\[[^\]\n]*\]\(([^)\n]+)\)')
@@ -118,6 +121,9 @@ def main() -> int:
                   'docs/operations/minecraft-preservation.md', 'docs/testing/minecraft-management.md'):
         if not (ROOT / entry).is_file():
             errors.append(f'Missing entry point: {entry}')
+
+    # Authorization single-source and backlog/track state drift (RV-08).
+    errors.extend(plan_drift.check(ROOT))
 
     for error in errors:
         print(f'ERROR: {error}', file=sys.stderr)

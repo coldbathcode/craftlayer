@@ -1,8 +1,8 @@
 # Engineering backlog
 
-**Chapters 00–02 are implemented and accepted for advancement; CL-03-01–07 locally verified with Chapter 03 owner review pending; see [current status](status.md) and [build log](build-log.md).** This is an execution index, not evidence of completed implementation. Detailed implementation and acceptance requirements live at each linked chapter. Sizes indicate relative complexity only. Cloud tasks are optional separate-repository work. The [full-project review](../reviews/full-project-review-2026-11-02.md) adds cross-cutting follow-ups REV-01–REV-10 below; they are review findings, not authorized chapter tasks.
+**Authorization and the next step are stated only on the [status board](../plan/STATUS.md#authorization-and-next-step); this backlog does not restate them.** Dated evidence is in [current status](status.md) and the [build log](build-log.md). This is an execution index, not evidence of completed implementation. Detailed implementation and acceptance requirements live at each linked chapter. Sizes indicate relative complexity only. Cloud tasks are optional separate-repository work. The [full-project review](../reviews/full-project-review-2026-11-02.md) adds cross-cutting follow-ups REV-01–REV-10 below; they are review findings, not authorized chapter tasks.
 
-This table preserves the original 84 numbered chapter tasks. The [16-task Minecraft management track](minecraft-track.md) adds F0 → F1 → F2 → F2.5 → F3 before new CL-04 bot work; F0 CL-F0-01–02 are locally verified with review prepared; F1 CL-F1-01–03 are locally verified with review prepared; F2 is now locally authorized/in progress at CL-F2-01 with a runnable pending-identity prototype; F2.5/F3 local capability development is now authorized by the VPS-management request; live operation/release gates remain. F1 depends on 00–01/F0, not bots or model routing. See [reconciliation](unified-reconciliation.md) for reuse and exact scope.
+This table preserves the original 84 numbered chapter tasks. The [16-task Minecraft management track](minecraft-track.md) adds F0 → F1 → F2 → F2.5 → F3; the [master plan](../MASTER_PLAN.md) reorders those tasks and Chapter 04 into its milestones A–G, and rows below that a master plan step carries say so. F1 depends on 00–01/F0, not bots or model routing. See [reconciliation](unified-reconciliation.md) for reuse and exact scope.
 
 Each original chapter is a conservative dependency chain of seven reviewable tasks. Dependencies may be refined during implementation with documented justification; never reorder around a safety gate. Chapters 07/08 have technical opportunities for independent work, but chapter authorization and acceptance still apply.
 
@@ -35,14 +35,14 @@ Each original chapter is a conservative dependency chain of seven reviewable tas
 | [CL-03-04](../chapters/03-fleet-engine.md) | Worker claims and bounded runtime | CL-03-03 | L | Verified |
 | [CL-03-05](../chapters/03-fleet-engine.md) | Pause, cancel and emergency stop | CL-03-04 | L | Verified |
 | [CL-03-06](../chapters/03-fleet-engine.md) | Authorized event projection and recovery | CL-03-05 | L | Verified |
-| [CL-03-07](../chapters/03-fleet-engine.md) | Runtime fault suite and review | CL-03-06 | L | Locally verified — review prepared; owner acceptance pending |
-| [CL-04-01](../chapters/04-minecraft-adapter.md) | Server, protocol and authentication spike | Chapter 03 + F3 gates; explicit Chapter 04 authorization | L | Not started |
-| [CL-04-02](../chapters/04-minecraft-adapter.md) | Private world Compose profile | CL-04-01 | M | Not started |
-| [CL-04-03](../chapters/04-minecraft-adapter.md) | Bot lifecycle and single-session ownership | CL-04-02 | L | Not started |
-| [CL-04-04](../chapters/04-minecraft-adapter.md) | Observation and navigation primitives | CL-04-03 | L | Not started |
-| [CL-04-05](../chapters/04-minecraft-adapter.md) | Inventory and build action library | CL-04-04 | L | Not started |
-| [CL-04-06](../chapters/04-minecraft-adapter.md) | Disconnect and uncertain-effect recovery | CL-04-05 | L | Not started |
-| [CL-04-07](../chapters/04-minecraft-adapter.md) | Adapter contracts and safety review | CL-04-06 | M | Not started |
+| [CL-03-07](../chapters/03-fleet-engine.md) | Runtime fault suite and review | CL-03-06 | L | Accepted — Chapter 03 review accepted at master plan step G0 (2026-11-15) |
+| [CL-04-01](../chapters/04-minecraft-adapter.md) | Server, protocol and authentication spike | Chapter 03 + F3 gates (reordered by the master plan); Chapter 04 authorization (given at G0) | L | Carried by master plan step G1; state on the status board |
+| [CL-04-02](../chapters/04-minecraft-adapter.md) | Private world Compose profile | CL-04-01 | M | Carried by master plan step G1; state on the status board |
+| [CL-04-03](../chapters/04-minecraft-adapter.md) | Bot lifecycle and single-session ownership | CL-04-02 | L | Carried by master plan step G4; state on the status board |
+| [CL-04-04](../chapters/04-minecraft-adapter.md) | Observation and navigation primitives | CL-04-03 | L | Carried by master plan step G4; state on the status board |
+| [CL-04-05](../chapters/04-minecraft-adapter.md) | Inventory and build action library | CL-04-04 | L | Carried by master plan step G5; state on the status board |
+| [CL-04-06](../chapters/04-minecraft-adapter.md) | Disconnect and uncertain-effect recovery | CL-04-05 | L | Carried by master plan step G5; state on the status board |
+| [CL-04-07](../chapters/04-minecraft-adapter.md) | Adapter contracts and safety review | CL-04-06 | M | Carried by master plan step G10 and the Milestone G review; state on the status board |
 | [CL-05-01](../chapters/05-dashboard-and-kid-mode.md) | Design system and screen contracts | Chapter 04 gate | M | Not started |
 | [CL-05-02](../chapters/05-dashboard-and-kid-mode.md) | Adult onboarding and account shell | CL-05-01 | L | Not started |
 | [CL-05-03](../chapters/05-dashboard-and-kid-mode.md) | Fleet and mission control surfaces | CL-05-02 | L | Not started |
@@ -99,16 +99,27 @@ Source: [full-project review](../reviews/full-project-review-2026-11-02.md). The
 
 | Task | Work item | Severity | Owning phase/task | State |
 | --- | --- | --- | --- | --- |
-| REV-01 | Verify, review, commit and push the CL-03-07 runtime/test work; stop describing it as unrelated | High | CL-03-07 | Planned — verification gate |
-| REV-02 | Add explicit trusted-proxy configuration and per-client rate-limit/audit address tests | High | Chapter 01 / F1 API | Implemented on branch `agent/2-proxy-trust` (issue #2): default-off `CRAFTLAYER_TRUST_PROXY`, Compose trusts its private networks for one hop; review pending |
-| REV-03 | Make operation/enrollment limits reclaimable; add enrollment dedupe and an audited retention job | High | CL-F2-01 / F2.5 | Planned |
-| REV-04 | Report observation freshness truthfully in the operation result and UI message | High | CL-F1-03 / F2 | Planned |
-| REV-05 | Narrow child grants to observation and approved-preset launch; enforce own/preset mission control | Medium-high | CL-01-05 / CL-05-05 | Grants narrowed and existing grants migrated (issue #5); own/preset rule due with preset launch |
-| REV-06 | Order enrollment/server pages by recency and allow withdrawal of pending requests | Medium | CL-F2-01 | Planned |
-| REV-07 | Type-check the permission registry and test it against migration seeds | Medium | CL-00-07 / CL-01-01 | DB parity test on main since 2026-11-03; closed role names, typed access sets and a database-free seed check with negative tests on branch `agent/7-permission-ids` (issue #7); review pending |
-| REV-08 | Make status the single authorization source; add a drift check for backlog/status contradictions | Medium | REC-01 / CL-00-07 | Planned |
-| REV-09 | Run the dashboard browser suite in CI and add a `verify:all` umbrella command | Medium | CL-00-06 | Planned |
+| REV-01 | Verify, review, commit and push the CL-03-07 runtime/test work; stop describing it as unrelated | High | CL-03-07 | Done — CL-03-07 verified and committed 2026-11-03 (see status) |
+| REV-02 | Add explicit trusted-proxy configuration and per-client rate-limit/audit address tests | High | Chapter 01 / F1 API | Done — merged in #10 (issue #2): default-off `CRAFTLAYER_TRUST_PROXY`, Compose trusts its private networks for one hop |
+| REV-03 | Make operation/enrollment limits reclaimable; add enrollment dedupe and an audited retention job | High | CL-F2-01 / F2.5 | Partly done — rolling admission (A), expired-enrollment capacity (B) and pending-name deduplication (C), 2026-11-03; audited retention/archival open |
+| REV-04 | Report observation freshness truthfully in the operation result and UI message | High | CL-F1-03 / F2 | Done — truthful freshness messaging with browser regression (see status) |
+| REV-05 | Narrow child grants to observation and approved-preset launch; enforce own/preset mission control | Medium-high | CL-01-05 / CL-05-05 | Partly done — grants narrowed and existing grants migrated, merged in #11 (issue #5); own/preset rule due with preset launch |
+| REV-06 | Order enrollment/server pages by recency and allow withdrawal of pending requests | Medium | CL-F2-01 | Done — newest-first enrollment history (2026-11-03); server order and withdrawal merged in #13 (issue #6) |
+| REV-07 | Type-check the permission registry and test it against migration seeds | Medium | CL-00-07 / CL-01-01 | Done — DB parity test since 2026-11-03; closed role names, typed access sets and a database-free seed check merged in #12 (issue #7) |
+| REV-08 | Make status the single authorization source; add a drift check for backlog/status contradictions | Medium | REC-01 / CL-00-07 | In review — issue #8: status board section is the single source; `scripts/plan_drift.py` in `pnpm docs:check` |
+| REV-09 | Run the dashboard browser suite in CI and add a `verify:all` umbrella command | Medium | CL-00-06 | Partly done — browser suite runs in CI (2026-11-03); `verify:all` umbrella not added |
 | REV-10 | Resolve D-01, add licence/notices and generate an SBOM in CI | Medium | CL-09-06 | Planned |
+
+## Status rules
+
+- `Not started`: no implementation claim. `In progress`: active work with owner and branch recorded in status. `Blocked`: missing prerequisite, documented with next resolution action. `Implemented`: code exists but acceptance is incomplete. `Verified`: required evidence exists. `Accepted`: chapter checkpoint reviewed.
+- Do not use a checked checkbox as a substitute for evidence. Link task IDs to test/review artifacts.
+- Failed or unavailable checks prevent verification of their associated requirements. Do not count specification completion as software completion.
+- When GitHub exists, create one issue per task (or a chapter epic with linked task issues), preserve these IDs in titles, and copy exact proof requirements. GitHub does not replace checked-in architecture/status.
+
+## Checkpoint notes (historical)
+
+Dated notes appended at each checkpoint, kept as history. They may name a then-current next step or authorization that has since changed; the [status board](../plan/STATUS.md#authorization-and-next-step) is current.
 
 CL-F25-01 checkpoints A/B now include private trust, Hosts UI and a real local inventory/reconnect prototype. Signed effect commands remain open; next local task is CL-F25-02 template plans and constrained broker, with F2/F25 release gates retained. See [Hosts handoff](handoffs/F25-hosts.md).
 
@@ -133,14 +144,6 @@ CL-F25-03 checkpoint C adds pinned outbound command/permit/receipt transport and
 CL-F25-03 checkpoint D adds a distinct signed private identity-authority proof service/client, current dual-grant validation without gateway identity secrets, proof-bounded writes/permits and final stop rechecks. Real DB/TLS/Redis flow uses a no-identity gateway. Next: API-only sealed-grant admission/separate gateway issuance, then installed approval/host/world qualification. See [authority ADR](../architecture/decisions/0025-remote-execution-authority.md).
 
 CL-F25-03 checkpoint E adds API-side key-free sealed original-authority admission and gateway-side issue-by-reference, with immutable SQL 0023 links, stop/expiry preservation and reference-only outbox. The actual remote/TLS/Redis fixture now uses the split from its first job. Next: canonical HTTP/SDK metadata and background dispatch/polling, then qualified approval/host/world sources. See [controller runbook](../development/deployment-jobs.md).
-
-## Status rules
-
-- `Not started`: no implementation claim. `In progress`: active work with owner and branch recorded in status. `Blocked`: missing prerequisite, documented with next resolution action. `Implemented`: code exists but acceptance is incomplete. `Verified`: required evidence exists. `Accepted`: chapter checkpoint reviewed.
-- Do not use a checked checkbox as a substitute for evidence. Link task IDs to test/review artifacts.
-- Failed or unavailable checks prevent verification of their associated requirements. Do not count specification completion as software completion.
-- When GitHub exists, create one issue per task (or a chapter epic with linked task issues), preserve these IDs in titles, and copy exact proof requirements. GitHub does not replace checked-in architecture/status.
-
 
 CL-F25-03 checkpoint F completes local metadata-only HTTP/SDK admission and admission/job/operation status with strict headers/input, current adult dual scope, Origin/CSRF and secret-free projections. Remote entry/physical routes remain unavailable. Next: gateway background dispatch/polling/expiry with retained allocations and key isolation, followed by real approval/storage/game/recovery qualification. See [HTTP metadata handoff](handoffs/F25-http-metadata.md).
 

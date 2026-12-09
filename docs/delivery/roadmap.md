@@ -1,6 +1,6 @@
 # Delivery roadmap and critical path
 
-Updated 2026-11-02: [F0 local implementation/review](../reviews/F0-preflight.md) delivered; F1 requires authorization. Chapters 00–02 are implemented/verified and accepted for advancement; CL-03-01–06 verified, CL-03-07 open. Original IDs/implemented behavior remain intact. No promised dates. [REC-01 gap analysis](unified-reconciliation.md) and [ADR 0015](../architecture/decisions/0015-unified-control-plane.md) explain the changed delivery order.
+Current authorization, state and next step: the [status board](../plan/STATUS.md#authorization-and-next-step) only; the [master plan](../MASTER_PLAN.md) sets the current order. This roadmap keeps the dependency structure and the approval each phase needs. Original IDs/implemented behavior remain intact. No promised dates. [REC-01 gap analysis](unified-reconciliation.md) and [ADR 0015](../architecture/decisions/0015-unified-control-plane.md) explain the changed delivery order.
 
 ## Immediate management sequence
 
@@ -12,7 +12,7 @@ Updated 2026-11-02: [F0 local implementation/review](../reviews/F0-preflight.md)
 | [F2.5 provisioning](../chapters/F2.5-docker-provisioning.md) | F2 → secure nodes, approved Docker plans/provision/rollback and MCP subset | New phase approval; explicit EULA and host plan approval before deploy |
 | [F3 operations](../chapters/F3-server-operations.md) | F2.5 → approved adopted lifecycle, monitoring, updates/decommission | New phase approval; full initial management dashboard scope |
 
-[Sixteen-task Minecraft track](minecraft-track.md) is the dedicated execution index. F1 can use synthetic captured inventory while production permission is pending. F2 uses disposable worlds for development. Contabo details/readiness stay unverified until approved evidence. Complete already-authorized CL-03-07 separately; no new agent functionality blocks F0–F2.
+[Sixteen-task Minecraft track](minecraft-track.md) is the dedicated execution index. F1 can use synthetic captured inventory while production permission is pending. F2 uses disposable worlds for development. Contabo details/readiness stay unverified until approved evidence. CL-03-07 was completed separately (Chapter 03 review accepted 2026-11-15); no new agent functionality blocks F0–F2.
 
 ## Preserved chapter sequence
 
@@ -21,8 +21,8 @@ Updated 2026-11-02: [F0 local implementation/review](../reviews/F0-preflight.md)
 | [00 Foundation](../chapters/00-foundation.md) | M0 | Complete; preserve |
 | [01 Identity/RBAC](../chapters/01-identity-and-rbac.md) | M0 | Complete; reuse, extend scoped permissions |
 | [02 Providers](../chapters/02-provider-gateway.md) | M1 | Complete; optional to management |
-| [03 Fleet engine](../chapters/03-fleet-engine.md) | M1 | Six tasks verified; final runtime review still authorized |
-| [04 Minecraft bots](../chapters/04-minecraft-adapter.md) | M2 | After management track + Chapter 03 gate and separate authorization; reuse server fixtures |
+| [03 Fleet engine](../chapters/03-fleet-engine.md) | M1 | Complete; review accepted 2026-11-15 |
+| [04 Minecraft bots](../chapters/04-minecraft-adapter.md) | M2 | Carried by master plan milestone G (authorized at G0); reuse server fixtures |
 | [05 Dashboard/Kid Mode](../chapters/05-dashboard-and-kid-mode.md) | M2 | After 04; extend existing account/F dashboard shell |
 | [06 Cooperative armies](../chapters/06-cooperative-armies.md) | M2 | After 05; verified two-bot shelter, Stop All |
 | [07 More providers](../chapters/07-additional-providers.md) | M3 | After 06 by default; optional adapters |
