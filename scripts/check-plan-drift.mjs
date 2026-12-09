@@ -46,7 +46,10 @@ const BOARD_SECTION = "## Authorization and next step";
 // Negated restrictions ("is not authorized", "are not yet authorized") are
 // allowed: stating a gate clearly is not a restatement of authorization.
 const RESTATEMENTS = [
-  /\b(?:is|are|remains?|still|now|already|currently|has|have|becomes?|became)\s+((?:[\w-]+\s+){0,3})authori[sz]ed\b/gi,
+  /\b(?:is|are|remains?|still|now|already|currently|becomes?|became)\s+((?:[\w-]+\s+){0,2})authori[sz]ed\b/gi,
+  // Present perfect needs "been", so "has a list of authorized users" is not
+  // a grant.
+  /\b(?:has|have)\s+((?:[\w-]+\s+){0,2}been\s+(?:[\w-]+\s+)?)authori[sz]ed\b/gi,
   /\bnext\s+()authori[sz]ed\b/gi,
 ];
 const NEGATION = /\b(?:not|never|no)\b/i;
@@ -121,6 +124,9 @@ function tables(content) {
 const column = (table, name) => table.header.indexOf(name);
 
 const STEP_LABEL = /^([A-Z]\d+)$/;
+// Any step reference a mapping table may use: "D", "G1", "A2–A3", "G1 to G4".
+const STEP_REFERENCE =
+  /^([A-Z])(?:(\d+)(?:\s*(?:–|—|-|to)\s*([A-Z])?(\d+))?)?$/;
 const MILESTONE_LABEL = /^\[?([A-Z])\s*(?:—|–|-|\]|$)/;
 const firstCells = (table) =>
   table.rows.map(({ cells }) => plain(cells[0] ?? ""));
@@ -234,15 +240,13 @@ function boardStates(content, errors) {
 // Board states a step reference covers: "G1", "A2–A3" or milestone "D".
 function referencedStates(reference, board) {
   const label = plain(reference);
-  const milestone = /^([A-Z])$/.exec(label);
-  if (milestone) {
-    const state = board.milestones.get(milestone[1]);
+  const range = STEP_REFERENCE.exec(label);
+  if (!range) return null;
+  if (!range[2]) {
+    const state = board.milestones.get(range[1]);
     return state ? [[label, state]] : null;
   }
-  const range = /^([A-Z])(\d+)(?:\s*(?:–|—|-|to)\s*([A-Z])?(\d+))?$/.exec(
-    label,
-  );
-  if (!range || (range[3] && range[3] !== range[1])) return null;
+  if (range[3] && range[3] !== range[1]) return null;
   const states = [];
   for (
     let number = Number(range[2]);
@@ -311,7 +315,7 @@ function progressedTasks(root, errors) {
       if (column(table, "step") === 0 && tasks > 0) {
         mapping(relative, table, 0, tasks);
       } else if (
-        firstCells(table).some((label) => STEP_LABEL.test(label)) &&
+        firstCells(table).some((label) => STEP_REFERENCE.test(label)) &&
         table.rows.some(({ cells }) => taskIds(cells.slice(1).join(" ")).length)
       ) {
         // A step table that names tasks under a renamed header.

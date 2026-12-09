@@ -417,6 +417,43 @@ describe("plan drift check", () => {
         expectFailure(files, message);
       });
     }
+
+    // Plan tables may label steps with ranges; detection must accept the same
+    // step references the mapping reader does.
+    const rangeLabels = (files: Files) => {
+      replace(files, "docs/plan/G-ai-player.md", "| **G1** |", "| **G1–G1** |");
+      replace(files, "docs/plan/G-ai-player.md", "| **G2** |", "| G2 to G2 |");
+    };
+
+    it("maps a plan table that labels steps with ranges", () => {
+      const files = consistentFiles();
+      rangeLabels(files);
+      replace(
+        files,
+        "docs/delivery/backlog.md",
+        "| L | Carried by G1 |",
+        "| L | Not started |",
+      );
+      expectFailure(
+        files,
+        'CL-04-01 is "Not started" but status board G1 is "Built" (docs/plan/G-ai-player.md)',
+      );
+    });
+
+    it("reports a renamed Maps to column on a range-labelled plan table", () => {
+      const files = consistentFiles();
+      rangeLabels(files);
+      replace(
+        files,
+        "docs/plan/G-ai-player.md",
+        "| Step | What | Depends on | Maps to |",
+        "| Step | What | Depends on | Tasks |",
+      );
+      expectFailure(
+        files,
+        'docs/plan/G-ai-player.md:1: step table header "step | what | depends on | tasks"',
+      );
+    });
   });
 
   describe("authorization statements", () => {
@@ -455,6 +492,8 @@ describe("plan drift check", () => {
         "Cloud work is never authorized in this repository.",
         "Chapter 06 has not been authorized.",
         "Chapter 07 has not yet been authorized.",
+        "The dashboard has a list of authorized users.",
+        "Adults have authorized access to backups.",
         "",
       ].join("\n");
       const result = run(files);
