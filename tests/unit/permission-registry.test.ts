@@ -122,4 +122,101 @@ describe("permission registry parity with SQL migration seeds", () => {
       ),
     ).toThrow(/removes or rewrites permission seeds/);
   });
+
+  // Agent review on PR #12: a literal tuple next to an expression tuple used to
+  // pass, so PostgreSQL would grant child node:deploy while the check saw [].
+  it("refuses a hidden grant in a mixed literal/expression VALUES list", () => {
+    const hidden =
+      "INSERT INTO built_in_role_permissions(role_name,permission) VALUES ('viewer','backup:read'), ('child', concat('node', chr(58), 'deploy')) ON CONFLICT DO NOTHING;";
+    expect(() => parsePermissionSeeds(add("9999_extra.sql", hidden))).toThrow(
+      /9999_extra\.sql: unrecognised built-in role seed: .*concat\('node'/,
+    );
+    // The same statement inside an existing migration is refused too.
+    expect(() =>
+      parsePermissionSeeds(
+        replace(
+          "0029_backup_records.sql",
+          "('operator','backup:read'),('viewer','backup:read')",
+          "('operator','backup:read'),('viewer','backup:read'),('child','node:'||'deploy')",
+        ),
+      ),
+    ).toThrow(/0029_backup_records\.sql: unrecognised built-in role seed/);
+  });
+
+  it.each([
+    [
+      "an expression in an unnest array",
+      "INSERT INTO built_in_role_permissions(role_name,permission) SELECT 'child',p FROM unnest(ARRAY['mission:read', 'node:'||'deploy']) p;",
+      /unrecognised built-in role seed/,
+    ],
+    [
+      "a UNION after an unnest seed",
+      "INSERT INTO built_in_role_permissions(role_name,permission) SELECT 'viewer',p FROM unnest(ARRAY['backup:read']) p UNION SELECT 'child','node:deploy';",
+      /unrecognised built-in role seed/,
+    ],
+    [
+      "a role expression in an unnest seed",
+      "INSERT INTO built_in_role_permissions(role_name,permission) SELECT 'chi'||'ld',p FROM unnest(ARRAY['node:deploy']) p;",
+      /unrecognised built-in role seed/,
+    ],
+    [
+      "a trailing clause after a VALUES seed",
+      "INSERT INTO built_in_role_permissions(role_name,permission) VALUES ('viewer','backup:read') ON CONFLICT (role_name,permission) DO UPDATE SET role_name='child';",
+      /unrecognised built-in role seed/,
+    ],
+    [
+      "an escaped literal in a VALUES seed",
+      "INSERT INTO built_in_role_permissions(role_name,permission) VALUES ('viewer','backup:read'),(E'child','node:deploy');",
+      /unrecognised built-in role seed/,
+    ],
+    [
+      "an expression in a permission seed",
+      "INSERT INTO permissions(id) VALUES ('backup:read'),(concat('server', ':delete'));",
+      /unrecognised permission seed statement.*concat/,
+    ],
+    [
+      "reversed columns",
+      "INSERT INTO built_in_role_permissions(permission,role_name) VALUES ('node:deploy','child');",
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "a schema-qualified table",
+      "INSERT INTO public.built_in_role_permissions(role_name,permission) VALUES ('child','node:deploy');",
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "a quoted table name",
+      "INSERT INTO \"built_in_role_permissions\"(role_name,permission) VALUES ('child','node:deploy');",
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "a data-modifying CTE",
+      "WITH g AS (INSERT INTO built_in_role_permissions(role_name,permission) VALUES ('child','node:deploy') RETURNING 1) SELECT 1;",
+      /unrecognised built-in role seed/,
+    ],
+    [
+      "a COPY into the grants table",
+      "COPY built_in_role_permissions FROM '/tmp/grants.csv';",
+      /removes or rewrites permission seeds/,
+    ],
+    [
+      "a MERGE into the grants table",
+      "MERGE INTO built_in_role_permissions t USING staging s ON false WHEN NOT MATCHED THEN INSERT VALUES (s.role_name, s.permission);",
+      /removes or rewrites permission seeds/,
+    ],
+    [
+      "an UPDATE ONLY of the permissions table",
+      "UPDATE ONLY permissions SET id='node:deploy' WHERE id='mission:read';",
+      /removes or rewrites permission seeds/,
+    ],
+    [
+      "a TRUNCATE listing the grants table second",
+      "TRUNCATE TABLE staging, built_in_role_permissions;",
+      /removes or rewrites permission seeds/,
+    ],
+  ])("refuses %s instead of ignoring it", (_case, sql, error) => {
+    expect(() => parsePermissionSeeds(add("9999_extra.sql", sql))).toThrow(
+      error,
+    );
+  });
 });

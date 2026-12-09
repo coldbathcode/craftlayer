@@ -35,9 +35,45 @@ export function readMigrations(): MigrationFile[] {
 const literals = (text: string) =>
   [...text.matchAll(/'([^']*)'/g)].map((m) => m[1] ?? "");
 
-/** Extracts the permission seeds from migrations in order. Any statement that
- * writes the registry tables in a form this parser does not understand throws,
- * so a new seeding style cannot silently escape the parity check. */
+// Building blocks for the seed grammar. A literal is a plain '...' string with
+// no doubled quote or E/U& prefix; anything else fails to match and is refused.
+const lit = "'[^']*'";
+const sep = String.raw`\s*,\s*`;
+const list = (item: string) => `${item}(?:${sep}${item})*`;
+const idTuple = String.raw`\(\s*${lit}\s*\)`;
+const pairTuple = String.raw`\(\s*${lit}${sep}${lit}\s*\)`;
+const onConflict = String.raw`(?:\s*ON\s+CONFLICT\s+DO\s+NOTHING)?`;
+const insertRoleGrant = String.raw`INSERT\s+INTO\s+built_in_role_permissions\s*\(\s*role_name${sep}permission\s*\)\s*`;
+// Each pattern must match a whole statement (up to its semicolon), so a
+// trailing UNION, WHERE, RETURNING or expression tuple cannot hide a row.
+const permissionValues = new RegExp(
+  String.raw`^INSERT\s+INTO\s+permissions\s*\(\s*id\s*\)\s*VALUES\s*(${list(idTuple)})${onConflict}\s*$`,
+  "i",
+);
+const roleGrantValues = new RegExp(
+  `^${insertRoleGrant}VALUES\\s*(${list(pairTuple)})${onConflict}\\s*$`,
+  "i",
+);
+const roleGrantUnnest = new RegExp(
+  `^${insertRoleGrant}SELECT\\s+(${lit})${sep}(\\w+)\\s+FROM\\s+unnest\\s*\\(\\s*ARRAY\\s*\\[\\s*(${list(lit)})\\s*\\]\\s*\\)\\s*(?:AS\\s+)?\\2${onConflict}\\s*$`,
+  "i",
+);
+// Optional schema qualifier and quoting, so `public."permissions"` is still
+// recognised as a write to the registry tables.
+const registryTable = String.raw`(?:(?:\w+|"\w+")\s*\.\s*)?"?(?:built_in_role_permissions|permissions)\b`;
+const registryInsert = new RegExp(
+  String.raw`\bINSERT\s+INTO\s+${registryTable}`,
+  "gi",
+);
+const registryRewrite = new RegExp(
+  String.raw`\b(?:(?:DELETE\s+FROM|UPDATE|MERGE\s+INTO|COPY)\s+(?:ONLY\s+)?${registryTable}|TRUNCATE\b[^;]*\b(?:built_in_role_permissions|permissions)\b)`,
+  "i",
+);
+
+/** Extracts the permission seeds from migrations in order. Every statement that
+ * writes the registry tables must match one of the seed patterns above in full;
+ * anything else throws, so a new seeding style, an expression or a trailing
+ * clause cannot silently escape the parity check. */
 export function parsePermissionSeeds(
   files: readonly MigrationFile[],
 ): PermissionSeeds {
@@ -48,47 +84,39 @@ export function parsePermissionSeeds(
     const fail = (why: string): never => {
       throw new Error(`${name}: ${why}`);
     };
-    if (
-      /\b(?:DELETE\s+FROM|UPDATE|TRUNCATE(?:\s+TABLE)?)\s+(?:built_in_role_permissions|permissions)\b/i.test(
-        sql,
-      )
-    )
+    if (registryRewrite.test(sql))
       fail("removes or rewrites permission seeds; extend the parity parser");
-    const writes = sql.match(
-      /\bINSERT\s+INTO\s+(?:built_in_role_permissions|permissions)\b/gi,
-    );
-    let understood = 0;
-    for (const m of sql.matchAll(
-      /\bINSERT\s+INTO\s+permissions\s*\(\s*id\s*\)\s*VALUES([^;]*);/gi,
-    )) {
-      understood++;
-      for (const id of literals(m[1] ?? "")) permissions.add(id);
-    }
-    for (const m of sql.matchAll(
-      /\bINSERT\s+INTO\s+built_in_role_permissions\s*\(\s*role_name\s*,\s*permission\s*\)\s*([^;]*);/gi,
-    )) {
-      understood++;
-      const body = m[1] ?? "";
-      if (/^VALUES\b/i.test(body)) {
-        const tuples = [
-          ...body.matchAll(/\(\s*'([^']*)'\s*,\s*'([^']*)'\s*\)/g),
-        ];
-        if (!tuples.length) fail("built-in role VALUES without literal pairs");
-        for (const [, role = "", permission = ""] of tuples)
+    for (const write of sql.matchAll(registryInsert)) {
+      const end = sql.indexOf(";", write.index);
+      const statement = sql
+        .slice(write.index, end < 0 ? undefined : end)
+        .trim();
+      const ids = permissionValues.exec(statement);
+      if (ids) {
+        for (const id of literals(ids[1] ?? "")) permissions.add(id);
+        continue;
+      }
+      const values = roleGrantValues.exec(statement);
+      if (values) {
+        for (const [, role = "", permission = ""] of (values[1] ?? "").matchAll(
+          /\(\s*'([^']*)'\s*,\s*'([^']*)'\s*\)/g,
+        ))
           pairs.set(`${role}|${permission}`, [role, permission]);
         continue;
       }
-      const select =
-        /^SELECT\s+'([^']*)'\s*,\s*(\w+)\s+FROM\s+unnest\s*\(\s*ARRAY\s*\[([^\]]*)\]\s*\)\s+\2\b/i.exec(
-          body,
-        );
-      if (!select) fail(`unrecognised built-in role seed: ${body.trim()}`);
-      const [, role = "", , list = ""] = select ?? [];
-      for (const permission of literals(list))
-        pairs.set(`${role}|${permission}`, [role, permission]);
+      const unnest = roleGrantUnnest.exec(statement);
+      if (unnest) {
+        const [role = ""] = literals(unnest[1] ?? "");
+        for (const permission of literals(unnest[3] ?? ""))
+          pairs.set(`${role}|${permission}`, [role, permission]);
+        continue;
+      }
+      if (new RegExp(`^${insertRoleGrant}`, "i").test(statement))
+        fail(`unrecognised built-in role seed: ${statement}`);
+      fail(
+        `unrecognised permission seed statement; extend the parity parser: ${statement}`,
+      );
     }
-    if ((writes?.length ?? 0) !== understood)
-      fail("unrecognised permission seed statement; extend the parity parser");
     for (const line of sql.split("\n"))
       if (/permission/i.test(line))
         for (const literal of literals(line))
