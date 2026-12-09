@@ -8,7 +8,13 @@ import { describe, expect, it } from "vitest";
 const scripts: Record<string, string> = JSON.parse(
   readFileSync("package.json", "utf8"),
 ).scripts;
-const ciSteps = readFileSync(".github/workflows/ci.yml", "utf8")
+// pnpm test:offline runs this file in an image whose build context leaves out
+// .github (see .dockerignore) and says so with this flag. Everywhere else, including
+// pnpm check in CI, a missing workflow file fails the suite.
+const offlineImage = process.env.CRAFTLAYER_OFFLINE_IMAGE === "1";
+const ciSteps = (
+  offlineImage ? "" : readFileSync(".github/workflows/ci.yml", "utf8")
+)
   .split("\n")
   .flatMap((line) => /^\s*- run: (.+)$/.exec(line)?.[1]?.split("&&") ?? [])
   .map((command) => command.trim())
@@ -43,12 +49,17 @@ const cleanEnv = Object.fromEntries(
 const listTests = (env: Record<string, string>) =>
   spawnSync(
     process.execPath,
-    ["node_modules/@playwright/test/cli.js", "test", "--list"],
+    [
+      "node_modules/@playwright/test/cli.js",
+      "test",
+      "--list",
+      "--reporter=list",
+    ],
     { env: { ...cleanEnv, ...env }, encoding: "utf8", timeout: 30_000 },
   );
 
 describe("verification coverage", () => {
-  it("verify:all runs exactly the checks CI runs", () => {
+  it.skipIf(offlineImage)("verify:all runs exactly the checks CI runs", () => {
     expect(scripts["verify:all"]).toBe("node scripts/verify-all.mjs");
     const listed = spawnSync(
       process.execPath,
@@ -63,7 +74,7 @@ describe("verification coverage", () => {
       expect(scripts[step.replace(/^pnpm /, "")], step).toBeDefined();
   });
 
-  it("runs every browser suite's wrapper in CI", () => {
+  it.skipIf(offlineImage)("runs every browser suite's wrapper in CI", () => {
     expect(ciSteps).toContain("pnpm test:e2e");
     const wrappers = ciSteps
       .flatMap((step) => {
