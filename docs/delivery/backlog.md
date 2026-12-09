@@ -105,7 +105,7 @@ Source: [full-project review](../reviews/full-project-review-2026-11-02.md). The
 | REV-04 | Report observation freshness truthfully in the operation result and UI message | High | CL-F1-03 / F2 | Planned |
 | REV-05 | Narrow child grants to observation and approved-preset launch; enforce own/preset mission control | Medium-high | CL-01-05 / CL-05-05 | Grants narrowed and existing grants migrated (issue #5); own/preset rule due with preset launch |
 | REV-06 | Order enrollment/server pages by recency and allow withdrawal of pending requests | Medium | CL-F2-01 | Planned |
-| REV-07 | Type-check the permission registry and test it against migration seeds | Medium | CL-00-07 / CL-01-01 | Planned |
+| REV-07 | Type-check the permission registry and test it against migration seeds | Medium | CL-00-07 / CL-01-01 | DB parity test on main since 2026-11-03; closed role names, typed access sets and a database-free seed check with negative tests on branch `agent/7-permission-ids` (issue #7); review pending |
 | REV-08 | Make status the single authorization source; add a drift check for backlog/status contradictions | Medium | REC-01 / CL-00-07 | Planned |
 | REV-09 | Run the dashboard browser suite in CI and add a `verify:all` umbrella command | Medium | CL-00-06 | Planned |
 | REV-10 | Resolve D-01, add licence/notices and generate an SBOM in CI | Medium | CL-09-06 | Planned |
