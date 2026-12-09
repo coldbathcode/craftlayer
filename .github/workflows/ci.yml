@@ -25,6 +25,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:server-ui
+      - run: pnpm test:family-ui
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
@@ -32,6 +33,8 @@ jobs:
           path: |
             playwright-report/servers
             test-results/servers
+            playwright-report/family
+            test-results/family
           retention-days: 7
   foundation:
     runs-on: ubuntu-latest

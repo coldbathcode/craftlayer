@@ -31,6 +31,9 @@ for (const args of [
     "/workspace/node_modules/.vitest-cache:uid=1000,gid=1000",
     "-e",
     "XDG_DATA_HOME=/tmp/craftlayer-vitest",
+    // The image has no .github (.dockerignore); CI-workflow checks run in pnpm check.
+    "-e",
+    "CRAFTLAYER_OFFLINE_IMAGE=1",
     "craftlayer-check:local",
     "node",
     "node_modules/vitest/vitest.mjs",

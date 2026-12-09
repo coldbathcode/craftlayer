@@ -27,7 +27,10 @@ import {
   serverPage,
 } from "../../packages/contracts/src/index.js";
 
-if (process.env.CRAFTLAYER_FAMILY_E2E !== "1")
+if (
+  process.env.CRAFTLAYER_FAMILY_E2E !== "1" ||
+  !process.env.CRAFTLAYER_TEST_URL
+)
   throw new Error(
     "Run pnpm test:family-ui: the family screens are tested against a stand-in API.",
   );
