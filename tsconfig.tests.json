@@ -11,6 +11,7 @@
     "playwright.config.ts",
     "tests/e2e/**/*.ts",
     "tests/integration/**/*.ts",
+    "tests/support/**/*.ts",
     "scripts/minecraft/**/*.ts"
   ]
 }

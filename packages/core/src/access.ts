@@ -2,6 +2,7 @@ import {
   agentTokenPermissions,
   builderDelegatedPermissions,
   childPermissions,
+  type OrganizationPermission,
   organizationPermissions,
 } from "./permissions.js";
 export interface AccessScope {
@@ -22,14 +23,15 @@ export interface Authority {
   orgAdmin: boolean;
   grants: readonly ScopeGrant[];
 }
-const reads = new Set([
+// `satisfies` makes a mistyped permission a compile error instead of a silent deny.
+const reads = new Set<string>([
   "project:read",
   "environment:read",
   "agent:read",
   "mission:read",
   "event:read",
-]);
-const orgActions = new Set([
+] satisfies readonly OrganizationPermission[]);
+const orgActions = new Set<string>([
   "organization:read",
   "membership:manage",
   "role:manage",
@@ -41,7 +43,7 @@ const orgActions = new Set([
   "preset:approve",
   "audit:read",
   "agent:connect",
-]);
+] satisfies readonly OrganizationPermission[]);
 /** Scope comes from canonical DB rows, never a caller-supplied owner/world claim. */
 export function canAccess(
   authority: Authority,

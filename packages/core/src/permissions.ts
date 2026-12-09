@@ -52,6 +52,17 @@ export const instancePermissions = [
   "instance:manage",
   "organization:create",
 ] as const;
+/** Built-in role names. `rolePermissions` must name exactly these roles, and
+ * SQL seeds (`built_in_role_permissions`) are checked against both by
+ * `tests/unit/permission-registry.test.ts` and the database parity test. */
+export const roleNames = [
+  "org_admin",
+  "operator",
+  "builder",
+  "viewer",
+  "child",
+] as const;
+export type RoleName = (typeof roleNames)[number];
 export const rolePermissions = {
   org_admin: [
     "node:deploy",
@@ -155,8 +166,7 @@ export const rolePermissions = {
     "mission:cancel",
     "stop:request",
   ],
-} as const satisfies Record<string, readonly OrganizationPermission[]>;
-export type RoleName = keyof typeof rolePermissions;
+} as const satisfies Record<RoleName, readonly OrganizationPermission[]>;
 export type Permission =
   | OrganizationPermission
   | (typeof instancePermissions)[number];

@@ -4,12 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../../apps/api/src/app.js";
 import { AuthService } from "../../packages/auth/src/index.js";
 import type { InventoryTarget } from "../../packages/contracts/src/minecraft.js";
-import {
-  instancePermissions,
-  organizationPermissions,
-  rolePermissions,
-} from "../../packages/core/src/index.js";
 import { MinecraftControl } from "../../packages/minecraft-control/src/index.js";
+import { permissionRegistryDrift } from "../support/permission-seeds.js";
 
 const identityUrl = process.env.TEST_MANAGEMENT_IDENTITY_DATABASE_URL;
 const runtimeUrl = process.env.TEST_MANAGEMENT_DATABASE_URL;
@@ -173,18 +169,13 @@ describe("Minecraft registry tenant and operation boundary", () => {
         "select role_name,permission from built_in_role_permissions",
       ),
     ]);
-    expect(permissions.rows.map((p) => p.id)).toEqual(
-      [...organizationPermissions, ...instancePermissions].sort(),
-    );
+    // Same comparison as tests/unit/permission-registry.test.ts, on the real tables.
     expect(
-      roles.rows.map((r) => `${r.role_name}|${r.permission}`).sort(),
-    ).toEqual(
-      Object.entries(rolePermissions)
-        .flatMap(([role, values]) =>
-          values.map((permission) => `${role}|${permission}`),
-        )
-        .sort(),
-    );
+      permissionRegistryDrift({
+        permissions: permissions.rows.map((p) => p.id),
+        rolePermissions: roles.rows.map((r) => [r.role_name, r.permission]),
+      }),
+    ).toEqual([]);
   });
   it("upgrades an existing tenant role and removes migration-only discovery policy", async () => {
     await tx(identity, "00000000-0000-4000-8000-00000000f101", async (c) => {

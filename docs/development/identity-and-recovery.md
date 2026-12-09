@@ -60,6 +60,8 @@ For a local credential-value comparison against source and public bundles, run `
 
 Canonical organization permission literals now type-check built-in role and builder-delegation constants with `satisfies`; instance permissions remain a separate union. Literal role names and readonly tuples remain inferred. Existing role/child/delegation values are unchanged. `pnpm test:db` includes an exact comparison of all migrated SQL permission IDs and built-in role/permission pairs against TypeScript in the disposable prior-schema-upgraded management database. Fresh migration databases still run the full suites. A future permission/role change must update an additive migration and the canonical registry together; never rewrite historical migrations or widen grants simply to satisfy the test.
 
+Issue #7 closes the remaining gaps. `rolePermissions` must name exactly the roles in `roleNames` (`satisfies Record<RoleName, …>`), and the `reads`/`orgActions` sets in `access.ts` reject unknown permission names at compile time. `tests/unit/permission-registry.test.ts` parses the migration seeds without a database, runs in `pnpm test`, and fails when SQL and TypeScript disagree on a permission, a role grant or a role name, or when a permission-shaped literal in a migration (trigger checks, upgrade `IN` lists) is unknown. It refuses seed statements it cannot parse rather than skipping them, and negative tests prove each mismatch is reported. The database test shares the same comparison (`tests/support/permission-seeds.ts`).
+
 This catches vocabulary/seed drift, not correctness of the intended policy. The separate child own/preset-mission restrictions and other review findings remain open.
 
 ## Two-factor sign-in (adults)
