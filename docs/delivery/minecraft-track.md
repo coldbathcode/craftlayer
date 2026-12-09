@@ -31,12 +31,12 @@ Each task's implementation and evidence are specified in its phase chapter. Stat
 | [CL-F2-01](../chapters/F2-family-access.md) | Pinned Java/Bedrock identity verification and enrollment | F1 gate | In progress; candidate/provenance + pending request UI/prototype, real gate pending |
 | [CL-F2-02](../chapters/F2-family-access.md) | Desired/actual allowlist operations, revoke/expiry and UI | CL-F2-01 | Carried by master plan steps A2–A3; state on the status board |
 | [CL-F2-03](../chapters/F2-family-access.md) | Consistent scheduled backups, off-host policy and isolated restore | CL-F2-02 for release | In progress; carried by master plan milestone D; state on the status board |
-| [CL-F2-04](../chapters/F2-family-access.md) | Family acceptance, security/recovery review and handoff | CL-F2-03 | Not started |
+| [CL-F2-04](../chapters/F2-family-access.md) | Family acceptance, security/recovery review and handoff | CL-F2-03 | Carried by master plan milestone D (acceptance not started); state on the status board |
 | [CL-F25-01](../chapters/F2.5-docker-provisioning.md) | One-use node enrollment, outbound mTLS and signed commands | F2 gate for release; read-only work independent | In progress; trust/Hosts/local inventory A/B and local execution journal C |
 | [CL-F25-02](../chapters/F2.5-docker-provisioning.md) | Constrained broker, template plan, quotas/port reservations | CL-F25-01 for effects | In progress; preview A, reservation ledger B, fixed Engine policy C, ownership runner D, real disposable Docker E |
 | [CL-F25-03](../chapters/F2.5-docker-provisioning.md) | Durable provision, readiness, crash reconciliation and rollback | CL-F25-02 | In progress; node ownership, disabled intake A and private signed controller B and end-to-end outbound transport C; remote authorizer D and split admission/issuer E; metadata HTTP F, background dispatch/expiry G, signed discovery H and journal-aware node runner/receipt recovery I; installed qualification/readiness/reconciliation open |
 | [CL-F25-04](../chapters/F2.5-docker-provisioning.md) | Creation wizard, REST and secured MCP subset | CL-F25-03 | MCP subset carried by master plan milestone C, wizard by step E1; state on the status board |
-| [CL-F25-05](../chapters/F2.5-docker-provisioning.md) | Disposable-host acceptance and provisioning review | CL-F25-04 | Not started |
+| [CL-F25-05](../chapters/F2.5-docker-provisioning.md) | Disposable-host acceptance and provisioning review | CL-F25-04 | Carried by master plan milestone E (acceptance not started); state on the status board |
 | [CL-F3-01](../chapters/F3-server-operations.md) | Adopted lifecycle approvals, multi-server metrics/logs | F2.5 gate | Start/stop/restart carried by master plan step A3; state on the status board |
 | [CL-F3-02](../chapters/F3-server-operations.md) | Staged updates, retained decommission, API/MCP parity and review | CL-F3-01 | Not started |
 
