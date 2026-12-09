@@ -7,7 +7,7 @@ Recorded 2026-10-31. Exact dependency resolutions live in `pnpm-lock.yaml`; immu
 | Node | 22.23.3 | Local arm64 and Docker execution; supported LTS line; meets selected framework engines |
 | pnpm | 10.23.0 | Exact packageManager and Docker Corepack activation; frozen install and native production deploy |
 | TypeScript | 5.9.3 | Strict project-reference builds plus independent test-source typechecking; major 7 deferred |
-| Next / React | 16.4.3 / 19.3.1 | Production standalone build; generated route types before checks; browser tests on desktop/mobile |
+| Next / React | 16.4.6 / 19.3.1 | Production standalone build; generated route types before checks; browser tests on desktop/mobile. Raised from 16.4.3 on 2026-12-09 for seven moderate advisories fixed in 16.4.5 (issue #14) |
 | Fastify / Zod | 5.12.7 / 4.6.7 | App injection and live HTTP; typed response validation and generated OpenAPI |
 | Drizzle / pg | 0.45.4 / 8.23.1 | Actual PostgreSQL RLS, context, composite-FK and role tests |
 | PostgreSQL | Image reports 18.6 | Fresh/repeat/failure migrations and actual restricted-role integration |
