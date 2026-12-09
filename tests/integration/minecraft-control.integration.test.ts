@@ -1461,7 +1461,7 @@ it("pages servers in registration order across tied timestamps instead of by ran
       async (c) =>
         (
           await c.query<{ id: string; created_at: Date }>(
-            "insert into minecraft_servers(id,organization_id,project_id,environment_id,name,target_id,binding_hash,created_at) select gen_random_uuid(),$1,$2,$3,'Seeded '||g,'seeded-'||g,encode(sha256(convert_to($3::text||':'||g::text,'UTF8')),'hex'),now()-interval '1 hour'+((g%3)*interval '1 minute') from generate_series(1,60) g returning id,created_at",
+            "insert into minecraft_servers(id,organization_id,project_id,environment_id,name,target_id,binding_hash,created_at) select gen_random_uuid(),$1,$2,$3::uuid,'Seeded '||g,'seeded-'||g,encode(sha256(convert_to($3::uuid::text||':'||g::text,'UTF8')),'hex'),now()-interval '1 hour'+((g%3)*interval '1 minute') from generate_series(1,60) g returning id,created_at",
             [org, project, env],
           )
         ).rows,
