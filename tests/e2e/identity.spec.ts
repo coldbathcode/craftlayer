@@ -1,13 +1,19 @@
 import { expect, test } from "@playwright/test";
 
+if (
+  process.env.CRAFTLAYER_IDENTITY_E2E !== "1" ||
+  !["CRAFTLAYER_TEST_URL", "CRAFTLAYER_E2E_BOOTSTRAP_TOKEN"].every(
+    (key) => process.env[key],
+  )
+)
+  throw new Error(
+    "Run pnpm test:identity-ui: the identity suite requires its disposable installation and bootstrap token.",
+  );
+
 test("isolated identity journeys enforce adult, child and revoked access", async ({
   page,
   browser,
 }, testInfo) => {
-  test.skip(
-    process.env.CRAFTLAYER_IDENTITY_E2E !== "1",
-    "Requires disposable identity installation",
-  );
   test.setTimeout(90_000);
   page.setDefaultTimeout(10_000);
   const failures: string[] = [];
