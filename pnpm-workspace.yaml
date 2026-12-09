@@ -8,3 +8,9 @@ onlyBuiltDependencies:
 injectWorkspacePackages: true
 syncInjectedDepsAfterScripts:
   - build
+overrides:
+  # GHSA-w5hq-g745-h8pq: uuid <11.1.1 reaches production through mineflayer >
+  # minecraft-protocol (prismarine-auth > @azure/msal-node, and yggdrasil). Both
+  # parents only call `v4()`, which uuid 11 exports for ESM and CommonJS.
+  "@azure/msal-node>uuid": 11.1.1
+  "yggdrasil>uuid": 11.1.1
