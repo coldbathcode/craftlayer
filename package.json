@@ -16,6 +16,7 @@
     "test": "vitest run",
     "docs:check": "python3 scripts/check-docs.py",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm docs:check",
+    "audit:prod": "pnpm audit --prod --audit-level high",
     "verify:all": "node scripts/verify-all.mjs",
     "db:migrate": "node --env-file-if-exists=.env --import tsx packages/db/src/migrate.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
