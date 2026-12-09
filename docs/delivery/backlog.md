@@ -108,7 +108,7 @@ Source: [full-project review](../reviews/full-project-review-2026-11-02.md). The
 | REV-07 | Type-check the permission registry and test it against migration seeds | Medium | CL-00-07 / CL-01-01 | Done — DB parity test since 2026-11-03; closed role names, typed access sets and a database-free seed check merged in #12 (issue #7) |
 | REV-08 | Make status the single authorization source; add a drift check for backlog/status contradictions | Medium | REC-01 / CL-00-07 | In review — issue #8: status board section is the single source; `scripts/check-plan-drift.mjs` in `pnpm docs:check` |
 | REV-09 | Run the dashboard browser suite in CI and add a `verify:all` umbrella command | Medium | CL-00-06 | Partly done — browser suite runs in CI (2026-11-03); `verify:all` umbrella not added |
-| REV-10 | Resolve D-01, add licence/notices and generate an SBOM in CI | Medium | CL-09-06 | Planned |
+| REV-10 | Resolve D-01, add licence/notices and generate an SBOM in CI | Medium | CL-09-06 | Partly done — production-dependency SBOM (`pnpm sbom:prod`, CI artifact) in review, issue #25; D-01 licence choice and `LICENSE`/`NOTICE` wait for the founder |
 
 ## Status rules
 
