@@ -214,6 +214,63 @@ describe("permission registry parity with SQL migration seeds", () => {
       "TRUNCATE TABLE staging, built_in_role_permissions;",
       /removes or rewrites permission seeds/,
     ],
+    // Agent review round 2 on PR #12: these spellings of the target table
+    // used to skip detection entirely, so the grant was silently ignored.
+    [
+      "INSERT INTO ONLY",
+      "INSERT INTO ONLY built_in_role_permissions(role_name,permission) VALUES ('child','node:deploy') ON CONFLICT DO NOTHING;",
+      /unrecognised permission seed statement.*ONLY/,
+    ],
+    [
+      "INSERT INTO ONLY with a schema and quotes",
+      'INSERT INTO ONLY "public"."permissions"(id) VALUES (\'server:delete\');',
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "a parenthesised table name",
+      "INSERT INTO (built_in_role_permissions)(role_name,permission) VALUES ('child','node:deploy');",
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "an AS alias",
+      "INSERT INTO built_in_role_permissions AS g(role_name,permission) VALUES ('child','node:deploy');",
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "a bare alias",
+      "INSERT INTO permissions p(id) VALUES ('server:delete');",
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "a block comment between keywords",
+      "INSERT /* seed */ INTO built_in_role_permissions(role_name,permission) VALUES ('child','node:deploy');",
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "a line comment between keywords",
+      "INSERT -- seed\nINTO\n-- grants\nbuilt_in_role_permissions(role_name,permission) VALUES ('child','node:deploy');",
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "a comment between the schema and the table",
+      "INSERT INTO public/**/./**/permissions(id) VALUES ('server:delete');",
+      /unrecognised permission seed statement/,
+    ],
+    [
+      "a comment inside a seed's VALUES list",
+      "INSERT INTO built_in_role_permissions(role_name,permission) VALUES ('viewer','backup:read') /* x */ ,('child','node:deploy');",
+      /unrecognised built-in role seed/,
+    ],
+    [
+      "a comment-separated DELETE",
+      "DELETE/**/FROM ONLY built_in_role_permissions WHERE role_name='viewer';",
+      /removes or rewrites permission seeds/,
+    ],
+    [
+      "a unicode-escaped table name",
+      "INSERT INTO U&\"built\\005Fin\\005Frole\\005Fpermissions\"(role_name,permission) VALUES ('child','node:deploy');",
+      /uses U& unicode escapes/,
+    ],
   ])("refuses %s instead of ignoring it", (_case, sql, error) => {
     expect(() => parsePermissionSeeds(add("9999_extra.sql", sql))).toThrow(
       error,

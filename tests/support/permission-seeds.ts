@@ -58,17 +58,24 @@ const roleGrantUnnest = new RegExp(
   `^${insertRoleGrant}SELECT\\s+(${lit})${sep}(\\w+)\\s+FROM\\s+unnest\\s*\\(\\s*ARRAY\\s*\\[\\s*(${list(lit)})\\s*\\]\\s*\\)\\s*(?:AS\\s+)?\\2${onConflict}\\s*$`,
   "i",
 );
-// Optional schema qualifier and quoting, so `public."permissions"` is still
-// recognised as a write to the registry tables.
-const registryTable = String.raw`(?:(?:\w+|"\w+")\s*\.\s*)?"?(?:built_in_role_permissions|permissions)\b`;
+// Detection is deliberately looser than the seed patterns: it finds any
+// reference to a registry table after a write keyword, whatever whitespace or
+// comments separate the words, through ONLY, an opening parenthesis, quoting
+// or a schema qualifier. The strict patterns then accept only the plain seed
+// shapes, so every other spelling throws instead of escaping the check.
+const gap = String.raw`(?:\s|--[^\n]*(?:\n|$)|/\*[\s\S]*?\*/)`;
+const registryTable = String.raw`(?:ONLY${gap}+)?(?:\(${gap}*)?(?:(?:\w+|"[^"]*")${gap}*\.${gap}*)*"?(?:built_in_role_permissions|permissions)\b`;
 const registryInsert = new RegExp(
-  String.raw`\bINSERT\s+INTO\s+${registryTable}`,
+  String.raw`\bINSERT${gap}+INTO${gap}*${registryTable}`,
   "gi",
 );
 const registryRewrite = new RegExp(
-  String.raw`\b(?:(?:DELETE\s+FROM|UPDATE|MERGE\s+INTO|COPY)\s+(?:ONLY\s+)?${registryTable}|TRUNCATE\b[^;]*\b(?:built_in_role_permissions|permissions)\b)`,
+  String.raw`\b(?:(?:DELETE${gap}+FROM|UPDATE|MERGE${gap}+INTO|COPY)${gap}*${registryTable}|TRUNCATE\b[^;]*\b(?:built_in_role_permissions|permissions)\b)`,
   "i",
 );
+// Unicode-escaped identifiers and strings (U&"...", U&'...') could spell a
+// registry table or permission the patterns above cannot see.
+const unicodeEscape = /\bU&["']/i;
 
 /** Extracts the permission seeds from migrations in order. Every statement that
  * writes the registry tables must match one of the seed patterns above in full;
@@ -84,6 +91,8 @@ export function parsePermissionSeeds(
     const fail = (why: string): never => {
       throw new Error(`${name}: ${why}`);
     };
+    if (unicodeEscape.test(sql))
+      fail("uses U& unicode escapes; extend the parity parser");
     if (registryRewrite.test(sql))
       fail("removes or rewrites permission seeds; extend the parity parser");
     for (const write of sql.matchAll(registryInsert)) {
