@@ -386,17 +386,24 @@ describe("Compose override files in disposable test projects", () => {
 
 // The real entry script with fake `pnpm` and `docker` commands on PATH: a signal
 // during a stack step must stop it and still remove the disposable project.
-describe.skipIf(process.platform === "win32")("verify:all on a signal", () => {
-  const interruptRun = async (signal: "SIGINT" | "SIGTERM", downStatus = 0) => {
-    const work = mkdtempSync(join(tmpdir(), "craftlayer-verify-signal-"));
-    try {
-      const bin = join(work, "bin"),
-        log = join(work, "calls.log"),
-        ready = join(work, "ready");
-      mkdirSync(bin);
-      writeFileSync(
-        join(bin, "pnpm"),
-        `#!/bin/sh
+// pnpm test:offline mounts /tmp noexec (Docker's tmpfs default) on a read-only
+// root, so the fakes cannot run there; pnpm check runs this everywhere else.
+describe.skipIf(process.platform === "win32" || offlineImage)(
+  "verify:all on a signal",
+  () => {
+    const interruptRun = async (
+      signal: "SIGINT" | "SIGTERM",
+      downStatus = 0,
+    ) => {
+      const work = mkdtempSync(join(tmpdir(), "craftlayer-verify-signal-"));
+      try {
+        const bin = join(work, "bin"),
+          log = join(work, "calls.log"),
+          ready = join(work, "ready");
+        mkdirSync(bin);
+        writeFileSync(
+          join(bin, "pnpm"),
+          `#!/bin/sh
 echo "pnpm $*" >> "${log}"
 if [ "$1" = "test:offline" ]; then
   trap 'echo "pnpm $1 stopped" >> "${log}"; exit 130' INT TERM
@@ -405,83 +412,84 @@ if [ "$1" = "test:offline" ]; then
 fi
 exit 0
 `,
-      );
-      writeFileSync(
-        join(bin, "docker"),
-        `#!/bin/sh
+        );
+        writeFileSync(
+          join(bin, "docker"),
+          `#!/bin/sh
 echo "docker $* project=$COMPOSE_PROJECT_NAME file=$COMPOSE_FILE" >> "${log}"
 exit ${downStatus}
 `,
-      );
-      chmodSync(join(bin, "pnpm"), 0o755);
-      chmodSync(join(bin, "docker"), 0o755);
-      const child = spawn(
-        process.execPath,
-        [resolve("scripts/verify-all.mjs")],
-        {
-          env: {
-            ...cleanEnv,
-            PATH: `${bin}:${process.env.PATH}`,
-            DOCKER_HOST: "unix:///nonexistent/docker.sock",
-            TMPDIR: work,
+        );
+        chmodSync(join(bin, "pnpm"), 0o755);
+        chmodSync(join(bin, "docker"), 0o755);
+        const child = spawn(
+          process.execPath,
+          [resolve("scripts/verify-all.mjs")],
+          {
+            env: {
+              ...cleanEnv,
+              PATH: `${bin}:${process.env.PATH}`,
+              DOCKER_HOST: "unix:///nonexistent/docker.sock",
+              TMPDIR: work,
+            },
+            stdio: ["ignore", "pipe", "pipe"],
           },
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-      let stderr = "";
-      child.stderr.on("data", (chunk) => {
-        stderr += chunk;
-      });
-      child.stdout.resume();
-      const exited = new Promise<number | null>((settle) =>
-        child.on("exit", (code) => settle(code)),
-      );
-      const deadline = Date.now() + 20_000;
-      while (!existsSync(ready) && Date.now() < deadline)
-        await new Promise((wait) => setTimeout(wait, 50));
-      expect(existsSync(ready), stderr).toBe(true);
-      child.kill(signal);
-      const code = await exited;
-      const calls = readFileSync(log, "utf8").trim().split("\n");
-      const leftovers = readdirSync(work).filter((name) =>
-        name.startsWith("craftlayer-verify-all-"),
-      );
-      return { code, calls, stderr, leftovers };
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  };
+        );
+        let stderr = "";
+        child.stderr.on("data", (chunk) => {
+          stderr += chunk;
+        });
+        child.stdout.resume();
+        const exited = new Promise<number | null>((settle) =>
+          child.on("exit", (code) => settle(code)),
+        );
+        const deadline = Date.now() + 20_000;
+        while (!existsSync(ready) && Date.now() < deadline)
+          await new Promise((wait) => setTimeout(wait, 50));
+        expect(existsSync(ready), stderr).toBe(true);
+        child.kill(signal);
+        const code = await exited;
+        const calls = readFileSync(log, "utf8").trim().split("\n");
+        const leftovers = readdirSync(work).filter((name) =>
+          name.startsWith("craftlayer-verify-all-"),
+        );
+        return { code, calls, stderr, leftovers };
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    };
 
-  it.each([
-    ["SIGINT", 130],
-    ["SIGTERM", 143],
-  ] as const)(
-    "stops the running step on %s and removes the project",
-    async (signal, expected) => {
-      const { code, calls, stderr, leftovers } = await interruptRun(signal);
-      expect(code, stderr).toBe(expected);
-      const offline = calls.indexOf("pnpm test:offline");
-      expect(offline).toBeGreaterThan(0);
-      // The step heard the signal, nothing after it ran, then the cleanup ran.
-      expect(calls.slice(offline + 1, -1)).toEqual([
-        "pnpm test:offline stopped",
-      ]);
-      expect(calls.at(-1)).toMatch(
-        /^docker compose down --volumes --remove-orphans --rmi local project=craftlayer-verify-all-\d+-[0-9a-f]{6} file=\/.+\/docker-compose\.yml$/,
-      );
-      expect(leftovers).toEqual([]);
-      expect(stderr).toContain(
-        `FAIL: verify:all: pnpm test:offline interrupted by ${signal}`,
-      );
-    },
-    30_000,
-  );
-
-  it("fails when the cleanup after a signal fails", async () => {
-    const { code, stderr } = await interruptRun("SIGINT", 1);
-    expect(code).toBe(130);
-    expect(stderr).toMatch(
-      /FAIL: verify:all: cleanup of Compose project craftlayer-verify-all-\S+ exited 1/,
+    it.each([
+      ["SIGINT", 130],
+      ["SIGTERM", 143],
+    ] as const)(
+      "stops the running step on %s and removes the project",
+      async (signal, expected) => {
+        const { code, calls, stderr, leftovers } = await interruptRun(signal);
+        expect(code, stderr).toBe(expected);
+        const offline = calls.indexOf("pnpm test:offline");
+        expect(offline).toBeGreaterThan(0);
+        // The step heard the signal, nothing after it ran, then the cleanup ran.
+        expect(calls.slice(offline + 1, -1)).toEqual([
+          "pnpm test:offline stopped",
+        ]);
+        expect(calls.at(-1)).toMatch(
+          /^docker compose down --volumes --remove-orphans --rmi local project=craftlayer-verify-all-\d+-[0-9a-f]{6} file=\/.+\/docker-compose\.yml$/,
+        );
+        expect(leftovers).toEqual([]);
+        expect(stderr).toContain(
+          `FAIL: verify:all: pnpm test:offline interrupted by ${signal}`,
+        );
+      },
+      30_000,
     );
-  }, 30_000);
-});
+
+    it("fails when the cleanup after a signal fails", async () => {
+      const { code, stderr } = await interruptRun("SIGINT", 1);
+      expect(code).toBe(130);
+      expect(stderr).toMatch(
+        /FAIL: verify:all: cleanup of Compose project craftlayer-verify-all-\S+ exited 1/,
+      );
+    }, 30_000);
+  },
+);
