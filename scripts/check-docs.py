@@ -9,10 +9,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 import re
+import subprocess
 import sys
-
-sys.dont_write_bytecode = True  # keep the tree clean when imported from scripts/
-import plan_drift  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_HASH = '97a94d4e2b69ec79b8fbf885f68213f8724313d438e29089357e99195b1bb8d2'
@@ -122,8 +120,18 @@ def main() -> int:
         if not (ROOT / entry).is_file():
             errors.append(f'Missing entry point: {entry}')
 
-    # Authorization single-source and backlog/track state drift (RV-08).
-    errors.extend(plan_drift.check(ROOT))
+    # Authorization single-source and backlog/track state drift (RV-08). The
+    # check is a dependency-free Node script so the offline test image, which
+    # has Node but no Python, can exercise it too.
+    try:
+        drift = subprocess.run(['node', str(ROOT / 'scripts/check-plan-drift.mjs'), str(ROOT)],
+                               capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        errors.append('Plan drift check needs Node on PATH')
+    else:
+        errors.extend(line.removeprefix('ERROR: ') for line in drift.stderr.splitlines() if line.strip())
+        if drift.returncode and not drift.stderr.strip():
+            errors.append(f'Plan drift check failed with exit code {drift.returncode}')
 
     for error in errors:
         print(f'ERROR: {error}', file=sys.stderr)

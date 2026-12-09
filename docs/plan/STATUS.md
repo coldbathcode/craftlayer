@@ -16,7 +16,7 @@ Part of the [master plan](../MASTER_PLAN.md). **Last updated:** 2026-12-09 (auth
 
 ## Authorization and next step
 
-This section is the only place that states what is authorized and what comes next. The README, documentation map, roadmap, backlog, Minecraft track and delivery status link here instead of restating it, and `pnpm docs:check` (`scripts/plan_drift.py`) fails when they drift.
+This section is the only place that states what is authorized and what comes next. The README, documentation map, roadmap, backlog, Minecraft track and delivery status link here instead of restating it, and `pnpm docs:check` (`scripts/check-plan-drift.mjs`) fails when they drift.
 
 - **Authorized for local engineering:** milestones A–E and G of the [master plan](../MASTER_PLAN.md), which carry the F2, F2.5 and F3 tasks of the [Minecraft track](../delivery/minecraft-track.md) and Chapter 04 as mapped in its [relationship table](../MASTER_PLAN.md#relationship-to-existing-chapters). Step G0 (2026-11-15) accepted the Chapter 03 review and authorized G ([ADR 0051](../architecture/decisions/0051-ai-player-harness.md)).
 - **Still gated:** Chapters 05 onward, including F2b/F2c helper bots, until the owner authorizes them; Cloud (Chapters 10–11) in a separate repository only.

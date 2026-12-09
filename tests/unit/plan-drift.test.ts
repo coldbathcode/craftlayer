@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-// Fixture for scripts/plan_drift.py: the status board is the only place that
+// Fixture for scripts/check-plan-drift.mjs: the status board is the only place that
 // states authorization, and index tables must not lag the status records.
 const board = [
   "# Plan status board",
@@ -92,8 +92,8 @@ function write(files: Record<string, string>) {
 
 function run() {
   const result = spawnSync(
-    "python3",
-    ["-I", resolve("scripts/plan_drift.py"), root],
+    process.execPath,
+    [resolve("scripts/check-plan-drift.mjs"), root],
     { encoding: "utf8" },
   );
   return { status: result.status, stderr: result.stderr };
