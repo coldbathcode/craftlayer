@@ -63,7 +63,8 @@ export function isolatedEnv(base, { root, project, directory, port }) {
  * An aborted `signal` (abort reason: the signal name, such as "SIGINT") stops the
  * run: no further step starts, and the cleanup still runs and is still checked.
  * Steps get the signal so the caller can stop the running one; the cleanup does
- * not, so an interrupt never cuts the cleanup short.
+ * not, so an interrupt never cuts the cleanup short. An interrupt that arrives
+ * during the cleanup is still reported, so an interrupted run never passes.
  *
  * exec({ command, args, cwd, env, signal }) returns an exit status (or a promise
  * of one); readCredentials(dir) returns the variables setup-local wrote to
@@ -84,11 +85,13 @@ export async function verifyAll({
   if (!/^craftlayer-verify-all-[a-z0-9-]+$/.test(project))
     throw new Error(`Refusing a non-disposable Compose project: ${project}`);
   let stackEnv = isolatedEnv(baseEnv, { root, project, directory, port }),
-    stackTouched = false;
+    stackTouched = false,
+    interruptReported = false;
   const failures = [];
   try {
     for (const step of steps) {
       if (signal?.aborted) {
+        interruptReported = true;
         failures.push(`interrupted by ${signal.reason} before pnpm ${step}`);
         break;
       }
@@ -114,6 +117,7 @@ export async function verifyAll({
               signal,
             });
       if (signal?.aborted) {
+        interruptReported = true;
         failures.push(`pnpm ${step} interrupted by ${signal.reason}`);
         break;
       }
@@ -152,6 +156,8 @@ export async function verifyAll({
     } catch (error) {
       failures.push(`cleanup of ${directory} failed: ${error.message}`);
     }
+    if (signal?.aborted && !interruptReported)
+      failures.push(`interrupted by ${signal.reason} during cleanup`);
   }
   return failures;
 }

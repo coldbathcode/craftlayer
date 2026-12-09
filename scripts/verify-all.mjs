@@ -5,8 +5,8 @@
 // credentials, volumes and port, removed afterwards; an existing installation is
 // never touched. A failed cleanup fails the command.
 // SIGINT or SIGTERM (Ctrl-C) stops the running step, starts no further step, then
-// removes the disposable project as usual and exits 130 or 143; a failed cleanup is
-// still reported. Steps run in their own process group, so a Ctrl-C reaches them
+// removes the disposable project as usual and exits 130 or 143, also when the
+// signal arrives during that cleanup; a failed cleanup is still reported. Steps run in their own process group, so a Ctrl-C reaches them
 // only through this script and never the cleanup.
 // `--list` prints the steps; tests/unit/verification-coverage.test.ts keeps them
 // equal to the CI workflow and covers the isolation and cleanup rules.
@@ -78,12 +78,14 @@ const failures = await verifyAll({
   log: (line) => console.log(line),
   signal: interrupt.signal,
 });
-if (failures.length) {
-  for (const failure of failures) console.error(`FAIL: verify:all: ${failure}`);
-  process.exit(
-    interrupt.signal.aborted
-      ? 128 + constants.signals[interrupt.signal.reason]
-      : 1,
-  );
+for (const failure of failures) console.error(`FAIL: verify:all: ${failure}`);
+// An interrupt fails the run whenever it arrived, including during the cleanup.
+if (interrupt.signal.aborted) {
+  if (!failures.length)
+    console.error(
+      `FAIL: verify:all: interrupted by ${interrupt.signal.reason}`,
+    );
+  process.exit(128 + constants.signals[interrupt.signal.reason]);
 }
+if (failures.length) process.exit(1);
 console.log(`PASS: verify:all (${steps.length} steps)`);

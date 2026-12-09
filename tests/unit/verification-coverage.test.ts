@@ -332,6 +332,23 @@ describe("verify:all isolation and cleanup", () => {
     ]);
   });
 
+  it("fails a run interrupted during a successful cleanup", async () => {
+    const interrupt = new AbortController();
+    const { calls, failures, removed } = await runWith(
+      (call) => {
+        if (isDown(call)) interrupt.abort("SIGTERM");
+        return 0;
+      },
+      false,
+      interrupt.signal,
+    );
+    // Every step ran and the cleanup finished, yet the run does not pass.
+    expect(calls.filter((call) => !isDown(call))).toHaveLength(steps.length);
+    expect(calls.filter(isDown)).toHaveLength(1);
+    expect(removed).toEqual([directory]);
+    expect(failures).toEqual(["interrupted by SIGTERM during cleanup"]);
+  });
+
   it("runs nothing after an interrupt that arrived before the first step", async () => {
     const interrupt = new AbortController();
     interrupt.abort("SIGTERM");
@@ -394,6 +411,7 @@ describe.skipIf(process.platform === "win32" || offlineImage)(
     const interruptRun = async (
       signal: "SIGINT" | "SIGTERM",
       downStatus = 0,
+      during: "step" | "cleanup" = "step",
     ) => {
       const work = mkdtempSync(join(tmpdir(), "craftlayer-verify-signal-"));
       try {
@@ -405,7 +423,7 @@ describe.skipIf(process.platform === "win32" || offlineImage)(
           join(bin, "pnpm"),
           `#!/bin/sh
 echo "pnpm $*" >> "${log}"
-if [ "$1" = "test:offline" ]; then
+if [ "$1" = "test:offline" ] && [ "${during}" = step ]; then
   trap 'echo "pnpm $1 stopped" >> "${log}"; exit 130' INT TERM
   touch "${ready}"
   while :; do sleep 0.1; done
@@ -417,6 +435,12 @@ exit 0
           join(bin, "docker"),
           `#!/bin/sh
 echo "docker $* project=$COMPOSE_PROJECT_NAME file=$COMPOSE_FILE" >> "${log}"
+if [ "${during}" = cleanup ]; then
+  touch "${ready}"
+  i=0
+  while [ $i -lt 10 ]; do sleep 0.1; i=$((i + 1)); done
+  echo "docker finished" >> "${log}"
+fi
 exit ${downStatus}
 `,
         );
@@ -439,7 +463,10 @@ exit ${downStatus}
         child.stderr.on("data", (chunk) => {
           stderr += chunk;
         });
-        child.stdout.resume();
+        let stdout = "";
+        child.stdout.on("data", (chunk) => {
+          stdout += chunk;
+        });
         const exited = new Promise<number | null>((settle) =>
           child.on("exit", (code) => settle(code)),
         );
@@ -453,7 +480,7 @@ exit ${downStatus}
         const leftovers = readdirSync(work).filter((name) =>
           name.startsWith("craftlayer-verify-all-"),
         );
-        return { code, calls, stderr, leftovers };
+        return { code, calls, stdout, stderr, leftovers };
       } finally {
         rmSync(work, { recursive: true, force: true });
       }
@@ -480,6 +507,32 @@ exit ${downStatus}
         expect(stderr).toContain(
           `FAIL: verify:all: pnpm test:offline interrupted by ${signal}`,
         );
+      },
+      30_000,
+    );
+
+    it.each([
+      ["SIGINT", 130],
+      ["SIGTERM", 143],
+    ] as const)(
+      "finishes the cleanup and still fails on %s during a successful cleanup",
+      async (signal, expected) => {
+        const { code, calls, stdout, stderr, leftovers } = await interruptRun(
+          signal,
+          0,
+          "cleanup",
+        );
+        expect(code, stderr).toBe(expected);
+        for (const step of steps.filter((step) => step !== "setup:local"))
+          expect(calls).toContain(`pnpm ${step}`);
+        // The cleanup never received the signal and ran to the end.
+        expect(calls.at(-2)).toMatch(/^docker compose down --volumes /);
+        expect(calls.at(-1)).toBe("docker finished");
+        expect(leftovers).toEqual([]);
+        expect(stderr).toContain(
+          `FAIL: verify:all: interrupted by ${signal} during cleanup`,
+        );
+        expect(stdout).not.toContain("PASS: verify:all");
       },
       30_000,
     );
