@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { stackSteps, steps, verifyAll } from "../../scripts/lib/verify-all.mjs";
 
 // RV-09: every browser suite runs in CI, `pnpm verify:all` runs exactly what CI runs,
 // and a gated browser spec fails loudly instead of skipping outside its wrapper.
@@ -114,4 +115,158 @@ describe("verification coverage", () => {
       expect(result.stdout).toContain("Total: 0 tests");
     },
   );
+});
+
+describe("verify:all isolation and cleanup", () => {
+  type Call = {
+    command: string;
+    args: string[];
+    cwd: string;
+    env: Record<string, string | undefined>;
+  };
+  const project = "craftlayer-verify-all-4242-abc123",
+    directory = "/tmp/craftlayer-verify-all-probe",
+    root = "/checkout";
+  // An existing installation's settings in the caller's shell, which must not leak.
+  const baseEnv = {
+    PATH: "/usr/bin",
+    COMPOSE_PROJECT_NAME: "craftlayer",
+    COMPOSE_ENV_FILES: "/checkout/.env",
+    CRAFTLAYER_HTTP_PORT: "3000",
+    CRAFTLAYER_TEST_URL: "http://127.0.0.1:3000",
+    POSTGRES_PASSWORD: "existing-installation-password",
+  };
+  const runWith = (status: (call: Call) => number, removeFails = false) => {
+    const calls: Call[] = [];
+    const removed: string[] = [];
+    const failures = verifyAll({
+      root,
+      baseEnv,
+      project,
+      directory,
+      port: 41234,
+      exec: (call: Call) => {
+        calls.push(call);
+        return status(call);
+      },
+      readCredentials: () => ({
+        POSTGRES_PASSWORD: "disposable-password",
+        CRAFTLAYER_HTTP_PORT: "3000",
+      }),
+      removeDirectory: (path: string) => {
+        removed.push(path);
+        if (removeFails) throw new Error("busy");
+      },
+    });
+    return { calls, failures, removed };
+  };
+  const isDown = (call: Call) => call.args.join(" ").startsWith("compose down");
+
+  it("runs every local stack step and the cleanup in a disposable project", () => {
+    const { calls, failures, removed } = runWith(() => 0);
+    expect(failures).toEqual([]);
+    expect(removed).toEqual([directory]);
+    const stackCalls = calls.filter(
+      (call) =>
+        stackSteps.has(call.args[0] ?? "") ||
+        isDown(call) ||
+        call.args[0]?.endsWith("scripts/setup-local.mjs"),
+    );
+    expect(stackCalls).toHaveLength(stackSteps.size + 1);
+    for (const call of stackCalls) {
+      expect(call.env.COMPOSE_PROJECT_NAME).toBe(project);
+      expect(call.env.COMPOSE_ENV_FILES).toBe(`${directory}/.env`);
+      expect(call.env.CRAFTLAYER_HTTP_PORT).toBe("41234");
+      expect(call.env.CRAFTLAYER_TEST_URL).toBe("http://127.0.0.1:41234");
+    }
+    // setup:local writes the disposable credentials, never the checkout's .env.
+    const setup = calls.find((call) =>
+      call.args[0]?.endsWith("scripts/setup-local.mjs"),
+    );
+    expect(setup?.cwd).toBe(directory);
+    const up = calls.find((call) => call.args[0] === "stack:up");
+    expect(up?.env.POSTGRES_PASSWORD).toBe("disposable-password");
+    // Cleanup removes this project's containers, volumes and built images.
+    const down = calls.filter(isDown);
+    expect(down).toHaveLength(1);
+    expect(down[0]?.args).toEqual([
+      "compose",
+      "down",
+      "--volumes",
+      "--remove-orphans",
+      "--rmi",
+      "local",
+    ]);
+    expect(calls.at(-1)).toBe(down[0]);
+    // Every step ran, in order; the self-isolating ones keep the caller's environment.
+    expect(
+      calls
+        .filter((call) => !isDown(call))
+        .map((call) =>
+          call.args[0]?.endsWith("scripts/setup-local.mjs")
+            ? "setup:local"
+            : call.args[0],
+        ),
+    ).toEqual(steps);
+    for (const call of calls.filter(
+      (call) => call.command === "pnpm" && !stackSteps.has(call.args[0] ?? ""),
+    ))
+      expect(call.env).toBe(baseEnv);
+  });
+
+  it("keeps the stack scripts free of their own project or env-file choice", () => {
+    for (const step of stackSteps) {
+      if (step === "setup:local") continue;
+      expect(scripts[step], step).not.toMatch(
+        /\s(-p|--project-name|--env-file)\s/,
+      );
+    }
+  });
+
+  it("refuses a project name that could be an existing installation", () => {
+    for (const name of ["craftlayer", "craftlayer-server-ui-1", ""])
+      expect(() =>
+        verifyAll({
+          root,
+          baseEnv,
+          project: name,
+          directory,
+          port: 1,
+          exec: () => 0,
+          readCredentials: () => ({}),
+          removeDirectory: () => {},
+        }),
+      ).toThrow(/non-disposable/);
+  });
+
+  it("fails when the Compose cleanup fails, even after every step passed", () => {
+    const { failures } = runWith((call) => (isDown(call) ? 1 : 0));
+    expect(failures).toEqual([
+      `cleanup of Compose project ${project} exited 1`,
+    ]);
+  });
+
+  it("reports both a failed step and a failed cleanup", () => {
+    const { calls, failures } = runWith((call) =>
+      call.args[0] === "check:stack" || isDown(call) ? 1 : 0,
+    );
+    expect(calls.some((call) => call.args[0] === "test:e2e")).toBe(false);
+    expect(failures).toEqual([
+      "pnpm check:stack exited 1",
+      `cleanup of Compose project ${project} exited 1`,
+    ]);
+  });
+
+  it("fails when the disposable directory cannot be removed", () => {
+    const { failures } = runWith(() => 0, true);
+    expect(failures).toEqual([`cleanup of ${directory} failed: busy`]);
+  });
+
+  it("does not run Compose cleanup when it never started a stack", () => {
+    const { calls, failures } = runWith((call) =>
+      call.args[0] === "test:db" ? 2 : 0,
+    );
+    expect(calls.some(isDown)).toBe(false);
+    expect(failures).toEqual(["pnpm test:db exited 2"]);
+  });
 });
