@@ -5,6 +5,7 @@ export interface PnpmDependency {
   resolved?: string;
   path?: string;
   dependencies?: Record<string, PnpmDependency>;
+  optionalDependencies?: Record<string, PnpmDependency>;
 }
 export interface PnpmProject {
   name: string;
@@ -12,6 +13,7 @@ export interface PnpmProject {
   path: string;
   private?: boolean;
   dependencies?: Record<string, PnpmDependency>;
+  optionalDependencies?: Record<string, PnpmDependency>;
 }
 export type PnpmLicenses = Record<
   string,

@@ -211,6 +211,140 @@ describe("sbom:prod", () => {
     ]);
   });
 
+  it("includes direct optional dependencies (pnpm lists them separately)", () => {
+    const bom = buildSbom({
+      root,
+      projects: [
+        { name: "craftlayer", path: "/repo" },
+        {
+          name: "@craftlayer/web",
+          path: "/repo/apps/web",
+          dependencies: {
+            zod: { version: "4.1.0", resolved: registry("zod", "4.1.0") },
+          },
+          optionalDependencies: {
+            sharp: {
+              version: "0.35.5",
+              resolved: registry("sharp", "0.35.5"),
+              path: "/repo/node_modules/.pnpm/sharp@0.35.5/node_modules/sharp",
+              optionalDependencies: {
+                "@img/sharp-linux-x64": {
+                  version: "0.35.5",
+                  resolved: registry("@img/sharp-linux-x64", "0.35.5"),
+                },
+              },
+            },
+          },
+        },
+      ],
+      licenses: {
+        "Apache-2.0": [
+          { name: "sharp", versions: ["0.35.5"], license: "Apache-2.0" },
+        ],
+      },
+    });
+    const graph = new Map(bom.dependencies.map((d) => [d.ref, d.dependsOn]));
+    expect(graph.get("workspace:@craftlayer/web")).toEqual([
+      "pkg:npm/sharp@0.35.5",
+      "pkg:npm/zod@4.1.0",
+    ]);
+    expect(graph.get("pkg:npm/sharp@0.35.5")).toEqual([
+      "pkg:npm/%40img/sharp-linux-x64@0.35.5",
+    ]);
+    expect(bom.components.find((c) => c.name === "sharp")?.licenses).toEqual([
+      { license: { name: "Apache-2.0" } },
+    ]);
+    expect(checkSbom(bom).componentCount).toBe(3);
+  });
+
+  it("records an npm alias under the real package name", () => {
+    const resolved = registry("string-width", "4.2.3");
+    const bom = buildSbom({
+      root,
+      projects: [
+        { name: "craftlayer", path: "/repo" },
+        {
+          name: "@craftlayer/cli",
+          path: "/repo/apps/cli",
+          dependencies: {
+            // "string-width-cjs": "npm:string-width@4.2.3" next to a direct reference.
+            "string-width-cjs": {
+              from: "string-width",
+              version: "4.2.3",
+              resolved,
+            },
+            "string-width": {
+              from: "string-width",
+              version: "4.2.3",
+              resolved,
+            },
+          },
+        },
+      ],
+      licenses: {
+        MIT: [{ name: "string-width", versions: ["4.2.3"], license: "MIT" }],
+      },
+    });
+    const thirdParty = bom.components.filter((c) => c.purl);
+    expect(thirdParty).toEqual([
+      {
+        type: "library",
+        "bom-ref": "pkg:npm/string-width@4.2.3",
+        name: "string-width",
+        version: "4.2.3",
+        purl: "pkg:npm/string-width@4.2.3",
+        licenses: [{ license: { name: "MIT" } }],
+        externalReferences: [{ type: "distribution", url: resolved }],
+      },
+    ]);
+    const graph = new Map(bom.dependencies.map((d) => [d.ref, d.dependsOn]));
+    expect(graph.get("workspace:@craftlayer/cli")).toEqual([
+      "pkg:npm/string-width@4.2.3",
+    ]);
+    expect(JSON.stringify(bom)).not.toContain("string-width-cjs");
+    expect(checkSbom(bom).withoutLicence).toEqual([]);
+  });
+
+  it("unions edges of one package resolved with different peers", () => {
+    const adapter = (react: string) => ({
+      version: "1.0.0",
+      resolved: registry("adapter", "1.0.0"),
+      path: `/repo/node_modules/.pnpm/adapter@1.0.0_react@${react}/node_modules/adapter`,
+      dependencies: {
+        react: {
+          version: react,
+          resolved: registry("react", react),
+          path: `/repo/node_modules/.pnpm/react@${react}/node_modules/react`,
+        },
+      },
+    });
+    const variants: PnpmProject[] = [
+      { name: "craftlayer", path: "/repo" },
+      {
+        name: "@craftlayer/a",
+        path: "/repo/apps/a",
+        dependencies: { adapter: adapter("18.3.1") },
+      },
+      {
+        name: "@craftlayer/b",
+        path: "/repo/apps/b",
+        dependencies: { adapter: adapter("19.2.0") },
+      },
+    ];
+    for (const order of [variants, [...variants].reverse()]) {
+      const bom = buildSbom({ root, projects: order, licenses: {} });
+      const graph = new Map(bom.dependencies.map((d) => [d.ref, d.dependsOn]));
+      expect(graph.get("pkg:npm/adapter@1.0.0")).toEqual([
+        "pkg:npm/react@18.3.1",
+        "pkg:npm/react@19.2.0",
+      ]);
+      expect(bom.components.filter((c) => c.name === "adapter")).toHaveLength(
+        1,
+      );
+      expect(checkSbom(bom).problems).toEqual([]);
+    }
+  });
+
   it("refuses an empty inventory", () => {
     const bom = buildSbom({
       root,

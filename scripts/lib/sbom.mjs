@@ -42,6 +42,17 @@ function isWorkspaceLink(version) {
   return typeof version === "string" && version.startsWith("link:");
 }
 
+/**
+ * Direct children of a project or package in `pnpm list --json` output. pnpm puts
+ * optional dependencies in their own field, also with `--prod`.
+ */
+function childrenOf(owner) {
+  return [
+    ...Object.entries(owner.dependencies ?? {}),
+    ...Object.entries(owner.optionalDependencies ?? {}),
+  ];
+}
+
 function workspaceRef(name) {
   return `workspace:${name}`;
 }
@@ -73,14 +84,21 @@ export function buildSbom({ root, projects, licenses }) {
     return npmPurl(name, dependency.version, dependency.resolved);
   };
 
-  const walk = (parentRef, dependencies) => {
-    for (const [name, dependency] of Object.entries(dependencies ?? {})) {
+  // Installed locations already walked. pnpm gives one location per resolution,
+  // including its peer variant, so two variants of the same name@version are both
+  // walked and their outgoing edges are unioned on the one component.
+  const walkedPaths = new Set();
+
+  const walk = (parentRef, owner) => {
+    for (const [key, dependency] of childrenOf(owner)) {
+      // For an npm alias (`"alias": "npm:real@1"`) the map key is the alias and
+      // `from` is the real package name; the inventory records the real package.
+      const name = dependency.from ?? key;
       const ref = refFor(name, dependency);
       addEdge(parentRef, ref);
       // Workspace packages are walked from their own top-level entry.
       if (isWorkspaceLink(dependency.version)) continue;
-      const seen = thirdParty.has(ref);
-      if (!seen) {
+      if (!thirdParty.has(ref)) {
         const component = {
           type: "library",
           "bom-ref": ref,
@@ -100,8 +118,13 @@ export function buildSbom({ root, projects, licenses }) {
         thirdParty.set(ref, component);
       }
       addEdge(ref);
-      // A package's own graph is the same wherever it appears; walk it once.
-      if (!seen) walk(ref, dependency.dependencies);
+      // Packages pnpm did not install (other platforms' optional binaries) have no
+      // path; their subtrees are small and are walked wherever they appear.
+      if (dependency.path) {
+        if (walkedPaths.has(dependency.path)) continue;
+        walkedPaths.add(dependency.path);
+      }
+      walk(ref, dependency);
     }
   };
 
@@ -118,7 +141,7 @@ export function buildSbom({ root, projects, licenses }) {
       });
       addEdge(rootRef, ref);
     }
-    walk(ref, project.dependencies);
+    walk(ref, project);
   }
 
   const byRef = (a, b) =>
