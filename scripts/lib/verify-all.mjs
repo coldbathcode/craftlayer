@@ -32,11 +32,13 @@ export const stackSteps = new Set([
  * Environment for the local stack steps: a disposable Compose project with its own
  * name (so its own containers, network and volumes), its own credentials file in a
  * temporary directory instead of the checkout's .env, and its own loopback port.
+ * COMPOSE_FILE names the checked-in file only, so an untracked
+ * docker-compose.override.yml in the checkout is never merged into the project.
  * Inherited CRAFTLAYER_* and COMPOSE_* settings are dropped so nothing points back
  * at an existing installation. Process variables win over .env files in both
  * Compose interpolation and node --env-file, so these values hold everywhere.
  */
-export function isolatedEnv(base, { project, directory, port }) {
+export function isolatedEnv(base, { root, project, directory, port }) {
   const env = Object.fromEntries(
     Object.entries(base).filter(
       ([key]) => !key.startsWith("CRAFTLAYER_") && !key.startsWith("COMPOSE_"),
@@ -45,6 +47,7 @@ export function isolatedEnv(base, { project, directory, port }) {
   return {
     ...env,
     COMPOSE_PROJECT_NAME: project,
+    COMPOSE_FILE: `${root}/docker-compose.yml`,
     COMPOSE_ENV_FILES: `${directory}/.env`,
     CRAFTLAYER_HTTP_PORT: String(port),
     CRAFTLAYER_PUBLIC_URL: `http://127.0.0.1:${port}`,
@@ -75,7 +78,7 @@ export function verifyAll({
 }) {
   if (!/^craftlayer-verify-all-[a-z0-9-]+$/.test(project))
     throw new Error(`Refusing a non-disposable Compose project: ${project}`);
-  let stackEnv = isolatedEnv(baseEnv, { project, directory, port }),
+  let stackEnv = isolatedEnv(baseEnv, { root, project, directory, port }),
     stackTouched = false;
   const failures = [];
   try {
@@ -102,7 +105,7 @@ export function verifyAll({
         stackEnv = {
           ...stackEnv,
           ...readCredentials(directory),
-          ...isolatedEnv({}, { project, directory, port }),
+          ...isolatedEnv({}, { root, project, directory, port }),
         };
     }
   } finally {

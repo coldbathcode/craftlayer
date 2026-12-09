@@ -131,6 +131,8 @@ describe("verify:all isolation and cleanup", () => {
   const baseEnv = {
     PATH: "/usr/bin",
     COMPOSE_PROJECT_NAME: "craftlayer",
+    COMPOSE_FILE:
+      "/checkout/docker-compose.yml:/checkout/docker-compose.override.yml",
     COMPOSE_ENV_FILES: "/checkout/.env",
     CRAFTLAYER_HTTP_PORT: "3000",
     CRAFTLAYER_TEST_URL: "http://127.0.0.1:3000",
@@ -175,6 +177,8 @@ describe("verify:all isolation and cleanup", () => {
     expect(stackCalls).toHaveLength(stackSteps.size + 1);
     for (const call of stackCalls) {
       expect(call.env.COMPOSE_PROJECT_NAME).toBe(project);
+      // Only the checked-in file: no inherited or auto-loaded override files.
+      expect(call.env.COMPOSE_FILE).toBe(`${root}/docker-compose.yml`);
       expect(call.env.COMPOSE_ENV_FILES).toBe(`${directory}/.env`);
       expect(call.env.CRAFTLAYER_HTTP_PORT).toBe("41234");
       expect(call.env.CRAFTLAYER_TEST_URL).toBe("http://127.0.0.1:41234");
@@ -214,11 +218,11 @@ describe("verify:all isolation and cleanup", () => {
       expect(call.env).toBe(baseEnv);
   });
 
-  it("keeps the stack scripts free of their own project or env-file choice", () => {
+  it("keeps the stack scripts free of their own project, file or env-file choice", () => {
     for (const step of stackSteps) {
       if (step === "setup:local") continue;
       expect(scripts[step], step).not.toMatch(
-        /\s(-p|--project-name|--env-file)\s/,
+        /\s(-p|--project-name|-f|--file|--env-file)\s/,
       );
     }
   });

@@ -10,7 +10,7 @@ export declare const steps: string[];
 export declare const stackSteps: Set<string>;
 export declare function isolatedEnv(
   base: Env,
-  options: { project: string; directory: string; port: number },
+  options: { root: string; project: string; directory: string; port: number },
 ): Env;
 export declare function verifyAll(options: {
   root: string;
