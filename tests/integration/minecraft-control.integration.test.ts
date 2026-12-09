@@ -1644,7 +1644,7 @@ it("withdraws a pending request as a durable idempotent operation without mutati
         outbox: number;
         audit: number;
       }>(
-        "select (select count(*)::int from management_operations where kind='identity_withdraw' and server_id=$1) ops,(select count(*)::int from minecraft_identity_enrollment_withdrawals where enrollment_id=$2) withdrawals,(select count(*)::int from management_outbox where operation_id=$3) outbox,(select count(*)::int from audit_events where action='server.identity_enrollment_withdrawn' and details->>'operation_id'=$3 and details->>'enrollment_id'=$2) audit",
+        "select (select count(*)::int from management_operations where kind='identity_withdraw' and server_id=$1::uuid) ops,(select count(*)::int from minecraft_identity_enrollment_withdrawals where enrollment_id=$2::uuid) withdrawals,(select count(*)::int from management_outbox where operation_id=$3::uuid) outbox,(select count(*)::int from audit_events where action='server.identity_enrollment_withdrawn' and details->>'operation_id'=$3::uuid::text and details->>'enrollment_id'=$2::uuid::text) audit",
         [f.server, receipt.enrollment_id, done.operation_id],
       );
       expect(counts.rows[0]).toEqual({
