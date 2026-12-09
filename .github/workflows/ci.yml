@@ -18,8 +18,9 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .node-version
-      # Reads pnpm-lock.yaml only, so no install is needed. All advisories are
-      # printed; high and critical ones in production dependencies fail the job.
+      # Reads pnpm-lock.yaml only, so no install is needed. High and critical
+      # advisories in production dependencies are printed in full and fail the
+      # job; lower severities appear only in the summary counts.
       - run: pnpm audit:prod
   management-browser:
     runs-on: ubuntu-latest
