@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { checkedInComposeEnv } from "./lib/compose-file.mjs";
 
 // Never claim the user's installation or reuse its owner/recovery credentials.
 const root = resolve(import.meta.dirname, ".."),
@@ -26,8 +27,10 @@ const socket = createServer();
 await new Promise((accept) => socket.listen(0, "127.0.0.1", accept));
 const port = socket.address().port;
 await new Promise((accept) => socket.close(accept));
+// COMPOSE_FILE names the checked-in file only, so an untracked override file in the
+// checkout never joins this project (and its volumes are never removed with it).
 const env = {
-  ...process.env,
+  ...checkedInComposeEnv(process.env, root),
   CRAFTLAYER_HTTP_PORT: String(port),
   CRAFTLAYER_PUBLIC_URL: `http://127.0.0.1:${port}`,
 };

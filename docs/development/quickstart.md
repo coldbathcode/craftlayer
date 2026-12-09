@@ -59,6 +59,7 @@ Do not print `docker compose config` without `--quiet`, dump container environme
 | `pnpm test:e2e` | Desktop/mobile connected/error states, no page exceptions or external requests, keyboard skip and no horizontal overflow; stack must be running |
 | `pnpm test:identity-ui` | Full account journeys on an isolated random-port installation; removes its own volumes and preserves your owner setup |
 | `pnpm docs:check` | Chapter/task/link/source-hash integrity only |
+| `pnpm verify:all` | Every check hosted CI runs, in CI order, stopping at the first failure: the chapter-boundary evidence command. The local stack steps use a disposable Compose project (own name, credentials, volumes, random loopback port, checked-in `docker-compose.yml` only) that is removed afterwards, also after Ctrl-C; a failed removal fails the run. Needs Docker on a local Unix socket and the Playwright browser; `node scripts/verify-all.mjs --list` prints the steps |
 
 `pnpm test:integration` is the lower-level suite and requires `TEST_DATABASE_URL` pointing at a correctly provisioned disposable restricted-role database. Prefer `test:db`, which owns and removes its container/volume. Do not point tests at a real installation.
 

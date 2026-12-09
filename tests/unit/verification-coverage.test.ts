@@ -1,6 +1,18 @@
-import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { checkedInComposeEnv } from "../../scripts/lib/compose-file.mjs";
 import { stackSteps, steps, verifyAll } from "../../scripts/lib/verify-all.mjs";
 
 // RV-09: every browser suite runs in CI, `pnpm verify:all` runs exactly what CI runs,
@@ -123,6 +135,7 @@ describe("verify:all isolation and cleanup", () => {
     args: string[];
     cwd: string;
     env: Record<string, string | undefined>;
+    signal?: AbortSignal;
   };
   const project = "craftlayer-verify-all-4242-abc123",
     directory = "/tmp/craftlayer-verify-all-probe",
@@ -138,10 +151,14 @@ describe("verify:all isolation and cleanup", () => {
     CRAFTLAYER_TEST_URL: "http://127.0.0.1:3000",
     POSTGRES_PASSWORD: "existing-installation-password",
   };
-  const runWith = (status: (call: Call) => number, removeFails = false) => {
+  const runWith = async (
+    status: (call: Call) => number,
+    removeFails = false,
+    signal?: AbortSignal,
+  ) => {
     const calls: Call[] = [];
     const removed: string[] = [];
-    const failures = verifyAll({
+    const failures = await verifyAll({
       root,
       baseEnv,
       project,
@@ -159,13 +176,14 @@ describe("verify:all isolation and cleanup", () => {
         removed.push(path);
         if (removeFails) throw new Error("busy");
       },
+      signal,
     });
     return { calls, failures, removed };
   };
   const isDown = (call: Call) => call.args.join(" ").startsWith("compose down");
 
-  it("runs every local stack step and the cleanup in a disposable project", () => {
-    const { calls, failures, removed } = runWith(() => 0);
+  it("runs every local stack step and the cleanup in a disposable project", async () => {
+    const { calls, failures, removed } = await runWith(() => 0);
     expect(failures).toEqual([]);
     expect(removed).toEqual([directory]);
     const stackCalls = calls.filter(
@@ -227,9 +245,9 @@ describe("verify:all isolation and cleanup", () => {
     }
   });
 
-  it("refuses a project name that could be an existing installation", () => {
+  it("refuses a project name that could be an existing installation", async () => {
     for (const name of ["craftlayer", "craftlayer-server-ui-1", ""])
-      expect(() =>
+      await expect(
         verifyAll({
           root,
           baseEnv,
@@ -240,18 +258,18 @@ describe("verify:all isolation and cleanup", () => {
           readCredentials: () => ({}),
           removeDirectory: () => {},
         }),
-      ).toThrow(/non-disposable/);
+      ).rejects.toThrow(/non-disposable/);
   });
 
-  it("fails when the Compose cleanup fails, even after every step passed", () => {
-    const { failures } = runWith((call) => (isDown(call) ? 1 : 0));
+  it("fails when the Compose cleanup fails, even after every step passed", async () => {
+    const { failures } = await runWith((call) => (isDown(call) ? 1 : 0));
     expect(failures).toEqual([
       `cleanup of Compose project ${project} exited 1`,
     ]);
   });
 
-  it("reports both a failed step and a failed cleanup", () => {
-    const { calls, failures } = runWith((call) =>
+  it("reports both a failed step and a failed cleanup", async () => {
+    const { calls, failures } = await runWith((call) =>
       call.args[0] === "check:stack" || isDown(call) ? 1 : 0,
     );
     expect(calls.some((call) => call.args[0] === "test:e2e")).toBe(false);
@@ -261,16 +279,209 @@ describe("verify:all isolation and cleanup", () => {
     ]);
   });
 
-  it("fails when the disposable directory cannot be removed", () => {
-    const { failures } = runWith(() => 0, true);
+  it("fails when the disposable directory cannot be removed", async () => {
+    const { failures } = await runWith(() => 0, true);
     expect(failures).toEqual([`cleanup of ${directory} failed: busy`]);
   });
 
-  it("does not run Compose cleanup when it never started a stack", () => {
-    const { calls, failures } = runWith((call) =>
+  it("does not run Compose cleanup when it never started a stack", async () => {
+    const { calls, failures } = await runWith((call) =>
       call.args[0] === "test:db" ? 2 : 0,
     );
     expect(calls.some(isDown)).toBe(false);
     expect(failures).toEqual(["pnpm test:db exited 2"]);
   });
+
+  it("stops at an interrupt, then still removes and checks the project", async () => {
+    const interrupt = new AbortController();
+    const { calls, failures, removed } = await runWith(
+      (call) => {
+        if (call.args[0] !== "test:offline") return 0;
+        interrupt.abort("SIGINT");
+        return 130;
+      },
+      false,
+      interrupt.signal,
+    );
+    const ran = calls.filter((call) => !isDown(call));
+    expect(ran.at(-1)?.args[0]).toBe("test:offline");
+    for (const call of ran) expect(call.signal).toBe(interrupt.signal);
+    // The cleanup gets no signal: a second Ctrl-C cannot cut it short.
+    const down = calls.filter(isDown);
+    expect(down).toHaveLength(1);
+    expect(down[0]?.signal).toBeUndefined();
+    expect(down[0]?.env.COMPOSE_PROJECT_NAME).toBe(project);
+    expect(removed).toEqual([directory]);
+    expect(failures).toEqual(["pnpm test:offline interrupted by SIGINT"]);
+  });
+
+  it("reports a failed cleanup after an interrupt", async () => {
+    const interrupt = new AbortController();
+    const { failures } = await runWith(
+      (call) => {
+        if (isDown(call)) return 1;
+        if (call.args[0] === "check:stack") interrupt.abort("SIGTERM");
+        return 0;
+      },
+      false,
+      interrupt.signal,
+    );
+    expect(failures).toEqual([
+      "pnpm check:stack interrupted by SIGTERM",
+      `cleanup of Compose project ${project} exited 1`,
+    ]);
+  });
+
+  it("runs nothing after an interrupt that arrived before the first step", async () => {
+    const interrupt = new AbortController();
+    interrupt.abort("SIGTERM");
+    const { calls, failures, removed } = await runWith(
+      () => 0,
+      false,
+      interrupt.signal,
+    );
+    expect(calls).toEqual([]);
+    expect(removed).toEqual([directory]);
+    expect(failures).toEqual([
+      `interrupted by SIGTERM before pnpm ${steps[0]}`,
+    ]);
+  });
+});
+
+describe("Compose override files in disposable test projects", () => {
+  it("pins COMPOSE_FILE to the checked-in file and drops inherited COMPOSE_* settings", () => {
+    expect(
+      checkedInComposeEnv(
+        {
+          PATH: "/usr/bin",
+          COMPOSE_FILE: "/checkout/docker-compose.override.yml",
+          COMPOSE_PROFILES: "extra",
+          COMPOSE_PATH_SEPARATOR: ";",
+        },
+        "/checkout",
+      ),
+    ).toEqual({
+      PATH: "/usr/bin",
+      COMPOSE_FILE: "/checkout/docker-compose.yml",
+    });
+  });
+
+  // `compose down --volumes` removes every volume the merged configuration names, so
+  // a script that removes a project's volumes must choose its Compose files itself.
+  it("names the Compose file in every script that removes a project's volumes", () => {
+    const removers = readdirSync("scripts")
+      .filter((file) => file.endsWith(".mjs"))
+      .map((file) => [file, readFileSync(`scripts/${file}`, "utf8")] as const)
+      .filter(([, source]) => /"compose"/.test(source))
+      .filter(([, source]) => /"--volumes"/.test(source));
+    expect(removers.map(([file]) => file)).toContain("test-identity-ui.mjs");
+    for (const [file, source] of removers)
+      expect(
+        /"(?:-f|--file)",/.test(source) ||
+          /\.\.\.checkedInComposeEnv\(process\.env, root\)/.test(source),
+        `${file} lets Compose pick up an override file`,
+      ).toBe(true);
+  });
+});
+
+// The real entry script with fake `pnpm` and `docker` commands on PATH: a signal
+// during a stack step must stop it and still remove the disposable project.
+describe.skipIf(process.platform === "win32")("verify:all on a signal", () => {
+  const interruptRun = async (signal: "SIGINT" | "SIGTERM", downStatus = 0) => {
+    const work = mkdtempSync(join(tmpdir(), "craftlayer-verify-signal-"));
+    try {
+      const bin = join(work, "bin"),
+        log = join(work, "calls.log"),
+        ready = join(work, "ready");
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "pnpm"),
+        `#!/bin/sh
+echo "pnpm $*" >> "${log}"
+if [ "$1" = "test:offline" ]; then
+  trap 'echo "pnpm $1 stopped" >> "${log}"; exit 130' INT TERM
+  touch "${ready}"
+  while :; do sleep 0.1; done
+fi
+exit 0
+`,
+      );
+      writeFileSync(
+        join(bin, "docker"),
+        `#!/bin/sh
+echo "docker $* project=$COMPOSE_PROJECT_NAME file=$COMPOSE_FILE" >> "${log}"
+exit ${downStatus}
+`,
+      );
+      chmodSync(join(bin, "pnpm"), 0o755);
+      chmodSync(join(bin, "docker"), 0o755);
+      const child = spawn(
+        process.execPath,
+        [resolve("scripts/verify-all.mjs")],
+        {
+          env: {
+            ...cleanEnv,
+            PATH: `${bin}:${process.env.PATH}`,
+            DOCKER_HOST: "unix:///nonexistent/docker.sock",
+            TMPDIR: work,
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      let stderr = "";
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      child.stdout.resume();
+      const exited = new Promise<number | null>((settle) =>
+        child.on("exit", (code) => settle(code)),
+      );
+      const deadline = Date.now() + 20_000;
+      while (!existsSync(ready) && Date.now() < deadline)
+        await new Promise((wait) => setTimeout(wait, 50));
+      expect(existsSync(ready), stderr).toBe(true);
+      child.kill(signal);
+      const code = await exited;
+      const calls = readFileSync(log, "utf8").trim().split("\n");
+      const leftovers = readdirSync(work).filter((name) =>
+        name.startsWith("craftlayer-verify-all-"),
+      );
+      return { code, calls, stderr, leftovers };
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  };
+
+  it.each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ] as const)(
+    "stops the running step on %s and removes the project",
+    async (signal, expected) => {
+      const { code, calls, stderr, leftovers } = await interruptRun(signal);
+      expect(code, stderr).toBe(expected);
+      const offline = calls.indexOf("pnpm test:offline");
+      expect(offline).toBeGreaterThan(0);
+      // The step heard the signal, nothing after it ran, then the cleanup ran.
+      expect(calls.slice(offline + 1, -1)).toEqual([
+        "pnpm test:offline stopped",
+      ]);
+      expect(calls.at(-1)).toMatch(
+        /^docker compose down --volumes --remove-orphans --rmi local project=craftlayer-verify-all-\d+-[0-9a-f]{6} file=\/.+\/docker-compose\.yml$/,
+      );
+      expect(leftovers).toEqual([]);
+      expect(stderr).toContain(
+        `FAIL: verify:all: pnpm test:offline interrupted by ${signal}`,
+      );
+    },
+    30_000,
+  );
+
+  it("fails when the cleanup after a signal fails", async () => {
+    const { code, stderr } = await interruptRun("SIGINT", 1);
+    expect(code).toBe(130);
+    expect(stderr).toMatch(
+      /FAIL: verify:all: cleanup of Compose project craftlayer-verify-all-\S+ exited 1/,
+    );
+  }, 30_000);
 });

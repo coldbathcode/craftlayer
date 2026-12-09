@@ -1,5 +1,6 @@
 // Logic behind `pnpm verify:all` (scripts/verify-all.mjs), kept free of process and
 // Docker side effects so tests/unit/verification-coverage.test.ts can drive it.
+import { checkedInComposeEnv } from "./compose-file.mjs";
 
 /** Every check hosted CI runs across its jobs, in CI order. */
 export const steps = [
@@ -41,14 +42,11 @@ export const stackSteps = new Set([
  */
 export function isolatedEnv(base, { root, project, directory, port }) {
   const env = Object.fromEntries(
-    Object.entries(base).filter(
-      ([key]) => !key.startsWith("CRAFTLAYER_") && !key.startsWith("COMPOSE_"),
-    ),
+    Object.entries(base).filter(([key]) => !key.startsWith("CRAFTLAYER_")),
   );
   return {
-    ...env,
+    ...checkedInComposeEnv(env, root),
     COMPOSE_PROJECT_NAME: project,
-    COMPOSE_FILE: `${root}/docker-compose.yml`,
     COMPOSE_ENV_FILES: `${directory}/.env`,
     CRAFTLAYER_HTTP_PORT: String(port),
     CRAFTLAYER_PUBLIC_URL: `http://127.0.0.1:${port}`,
@@ -62,11 +60,16 @@ export function isolatedEnv(base, { root, project, directory, port }) {
  * cleanup fails the run even when every step passed. The other steps get the
  * caller's environment unchanged, as in CI; each of them isolates itself.
  *
- * exec({ command, args, cwd, env }) returns an exit status; readCredentials(dir)
- * returns the variables setup-local wrote to dir/.env; removeDirectory(dir) throws
- * on failure.
+ * An aborted `signal` (abort reason: the signal name, such as "SIGINT") stops the
+ * run: no further step starts, and the cleanup still runs and is still checked.
+ * Steps get the signal so the caller can stop the running one; the cleanup does
+ * not, so an interrupt never cuts the cleanup short.
+ *
+ * exec({ command, args, cwd, env, signal }) returns an exit status (or a promise
+ * of one); readCredentials(dir) returns the variables setup-local wrote to
+ * dir/.env; removeDirectory(dir) throws on failure.
  */
-export function verifyAll({
+export async function verifyAll({
   root,
   baseEnv,
   project,
@@ -76,6 +79,7 @@ export function verifyAll({
   readCredentials,
   removeDirectory,
   log = () => {},
+  signal,
 }) {
   if (!/^craftlayer-verify-all-[a-z0-9-]+$/.test(project))
     throw new Error(`Refusing a non-disposable Compose project: ${project}`);
@@ -84,6 +88,10 @@ export function verifyAll({
   const failures = [];
   try {
     for (const step of steps) {
+      if (signal?.aborted) {
+        failures.push(`interrupted by ${signal.reason} before pnpm ${step}`);
+        break;
+      }
       log(`\n=== verify:all: pnpm ${step}`);
       if (step === "stack:up") stackTouched = true;
       const env = stackSteps.has(step) ? stackEnv : baseEnv;
@@ -91,13 +99,24 @@ export function verifyAll({
       // in the disposable directory: the checkout's .env is never read or changed.
       const status =
         step === "setup:local"
-          ? exec({
+          ? await exec({
               command: process.execPath,
               args: [`${root}/scripts/setup-local.mjs`],
               cwd: directory,
               env,
+              signal,
             })
-          : exec({ command: "pnpm", args: [step], cwd: root, env });
+          : await exec({
+              command: "pnpm",
+              args: [step],
+              cwd: root,
+              env,
+              signal,
+            });
+      if (signal?.aborted) {
+        failures.push(`pnpm ${step} interrupted by ${signal.reason}`);
+        break;
+      }
       if (status !== 0) {
         failures.push(`pnpm ${step} exited ${status}`);
         break;
@@ -112,7 +131,7 @@ export function verifyAll({
   } finally {
     if (stackTouched) {
       log(`\n=== verify:all: removing disposable Compose project ${project}`);
-      const status = exec({
+      const status = await exec({
         command: "docker",
         args: [
           "compose",
