@@ -9,6 +9,19 @@ concurrency:
   group: foundation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      # Reads pnpm-lock.yaml only, so no install is needed. High and critical
+      # advisories in production dependencies are printed in full and fail the
+      # job; lower severities appear only in the summary counts.
+      - run: pnpm audit:prod
   management-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
