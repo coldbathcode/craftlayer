@@ -9,6 +9,7 @@ import {
   identityEnrollmentAccepted,
   identityEnrollmentPage,
   identityEnrollmentRequest,
+  identityEnrollmentWithdrawn,
   itemsSchema,
   nodeOperationView,
   operationAccepted,
@@ -201,6 +202,25 @@ export async function registerMinecraft(
             ),
           ),
         ),
+  );
+  api.post(
+    "/api/v1/servers/:id/identity-enrollments/:enrollment_id/withdraw",
+    {
+      schema: {
+        params: z.strictObject({ id: z.uuid(), enrollment_id: z.uuid() }),
+        response: { 200: identityEnrollmentWithdrawn, ...errors },
+      },
+    },
+    async (r) =>
+      withManagementRequest(r.id, () =>
+        control.withdrawIdentityEnrollment(
+          token(r),
+          org(r),
+          r.params.id,
+          r.params.enrollment_id,
+          key(r),
+        ),
+      ),
   );
   api.get(
     "/api/v1/operations/:id",

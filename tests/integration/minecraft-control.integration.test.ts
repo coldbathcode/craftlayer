@@ -1440,3 +1440,348 @@ it("rejects another server's history cursor even when both servers are authorize
       ).rejects.toMatchObject({ status: 404 });
     });
   }));
+
+it("pages servers in registration order across tied timestamps instead of by random UUID", () =>
+  operationLimitFixture(async (f) => {
+    const env = (await f.service.get(f.token, org, f.server)).environment_id;
+    // 60 older servers in three tied registration times, so UUID order alone
+    // would interleave them and put the newest server anywhere.
+    const seeded = await tx(
+      runtime,
+      org,
+      async (c) =>
+        (
+          await c.query<{ id: string; created_at: Date }>(
+            "insert into minecraft_servers(id,organization_id,project_id,environment_id,name,target_id,binding_hash,created_at) select gen_random_uuid(),$1,$2,$3::uuid,'Seeded '||g,'seeded-'||g,encode(sha256(convert_to($3::uuid::text||':'||g::text,'UTF8')),'hex'),now()-interval '1 hour'+((g%3)*interval '1 minute') from generate_series(1,60) g returning id,created_at",
+            [org, project, env],
+          )
+        ).rows,
+    );
+    const expected = [
+      ...seeded
+        .sort(
+          (a, b) =>
+            a.created_at.getTime() - b.created_at.getTime() ||
+            (a.id < b.id ? -1 : 1),
+        )
+        .map((r) => r.id),
+      f.server,
+    ];
+    const first = await f.service.list(f.token, org, env);
+    expect(first.items.map((s) => s.id)).toEqual(expected.slice(0, 50));
+    expect(first.next_cursor).toBe(expected[49]);
+    if (!first.next_cursor) throw new Error("First cursor missing");
+    const second = await f.service.list(f.token, org, env, first.next_cursor);
+    expect(second.items.map((s) => s.id)).toEqual(expected.slice(50));
+    expect(second.next_cursor).toBeNull();
+    // A cursor from another environment is still refused.
+    await expect(
+      f.service.list(f.token, org, env, server),
+    ).rejects.toMatchObject({ status: 404, code: "CURSOR_DENIED" });
+  }));
+
+it("withdraws a pending request as a durable idempotent operation without mutating it", () =>
+  operationLimitFixture(async (f) => {
+    const body = { edition: "java", requested_name: "WithdrawMe" },
+      receipt = await f.service.enrollIdentity(
+        f.token,
+        org,
+        f.server,
+        body,
+        randomUUID(),
+      );
+    const stored = () =>
+      tx(
+        runtime,
+        org,
+        async (c) =>
+          (
+            await c.query(
+              "select * from minecraft_identity_enrollments where id=$1",
+              [receipt.enrollment_id],
+            )
+          ).rows[0],
+      );
+    const before = await stored();
+    // Viewers can read requests but not withdraw them; another server's
+    // request id is not found on this server.
+    await expect(
+      f.service.withdrawIdentityEnrollment(
+        viewer,
+        org,
+        f.server,
+        receipt.enrollment_id,
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      f.service.withdrawIdentityEnrollment(
+        f.token,
+        org,
+        server,
+        receipt.enrollment_id,
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      f.service.withdrawIdentityEnrollment(
+        f.token,
+        org,
+        f.server,
+        randomUUID(),
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    f.advance(1000);
+    // Concurrent retries with one key: one operation, one receipt for all.
+    const key = randomUUID(),
+      retries = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          f.service.withdrawIdentityEnrollment(
+            f.token,
+            org,
+            f.server,
+            receipt.enrollment_id,
+            key,
+          ),
+        ),
+      );
+    const done = retries[0];
+    if (!done) throw new Error("Withdrawal receipt missing");
+    for (const r of retries) expect(r).toEqual(done);
+    expect(done).toMatchObject({
+      enrollment_id: receipt.enrollment_id,
+      server_id: f.server,
+    });
+    expect(done.operation_id).not.toBe(receipt.operation_id);
+    const op = await f.service.operation(f.token, org, done.operation_id);
+    expect(op).toMatchObject({
+      kind: "identity_withdraw",
+      state: "succeeded",
+      server_id: f.server,
+    });
+    // A later retry with the same key still returns the original receipt,
+    // so a lost response is distinguishable from another actor's withdrawal.
+    f.advance(1000);
+    expect(
+      await f.service.withdrawIdentityEnrollment(
+        f.token,
+        org,
+        f.server,
+        receipt.enrollment_id,
+        key,
+      ),
+    ).toEqual(done);
+    // A new key is a new intent: the request is no longer pending.
+    await expect(
+      f.service.withdrawIdentityEnrollment(
+        f.token,
+        org,
+        f.server,
+        receipt.enrollment_id,
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "ENROLLMENT_NOT_PENDING" });
+    // Reusing the key for a different request is an idempotency conflict.
+    await expect(
+      f.service.withdrawIdentityEnrollment(
+        f.token,
+        org,
+        f.server,
+        randomUUID(),
+        key,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "IDEMPOTENCY_CONFLICT" });
+    expect(await stored()).toEqual(before);
+    const page = await f.service.identityEnrollments(f.token, org, f.server);
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      id: receipt.enrollment_id,
+      state: "withdrawn",
+      withdrawn_at: done.withdrawn_at,
+      expired: false,
+      identity_verified: false,
+      access_granted: false,
+    });
+    // The same name can be requested again at once, with a new request.
+    const again = await f.service.enrollIdentity(
+      f.token,
+      org,
+      f.server,
+      body,
+      randomUUID(),
+    );
+    expect(again.enrollment_id).not.toBe(receipt.enrollment_id);
+    expect(
+      (await f.service.identityEnrollments(f.token, org, f.server)).items.map(
+        (r) => r.state,
+      ),
+    ).toEqual(["pending", "withdrawn"]);
+    const activity = await f.service.activity(f.token, org, f.server);
+    expect(
+      activity.items.filter(
+        (a) => a.action === "server.identity_enrollment_withdrawn",
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        operation_id: done.operation_id,
+        outcome: "allowed",
+      }),
+    ]);
+    await tx(runtime, org, async (c) => {
+      const counts = await c.query<{
+        ops: number;
+        withdrawals: number;
+        outbox: number;
+        audit: number;
+      }>(
+        "select (select count(*)::int from management_operations where kind='identity_withdraw' and server_id=$1::uuid) ops,(select count(*)::int from minecraft_identity_enrollment_withdrawals where enrollment_id=$2::uuid) withdrawals,(select count(*)::int from management_outbox where operation_id=$3::uuid) outbox,(select count(*)::int from audit_events where action='server.identity_enrollment_withdrawn' and details->>'operation_id'=$3::uuid::text and details->>'enrollment_id'=$2::uuid::text) audit",
+        [f.server, receipt.enrollment_id, done.operation_id],
+      );
+      expect(counts.rows[0]).toEqual({
+        ops: 1,
+        withdrawals: 1,
+        outbox: 1,
+        audit: 1,
+      });
+      const audit = await c.query(
+        "select details from audit_events where action='server.identity_enrollment_withdrawn' and details->>'enrollment_id'=$1",
+        [receipt.enrollment_id],
+      );
+      expect(JSON.stringify(audit.rows)).not.toContain("WithdrawMe");
+    });
+    // Withdrawals are append-only for the runtime role.
+    for (const sql of [
+      "update minecraft_identity_enrollment_withdrawals set withdrawn_at=now()",
+      "delete from minecraft_identity_enrollment_withdrawals",
+    ])
+      await expect(tx(runtime, org, (c) => c.query(sql))).rejects.toThrow();
+    // Another tenant cannot see the withdrawal.
+    expect(
+      (
+        await tx(runtime, foreignOrg, (c) =>
+          c.query("select 1 from minecraft_identity_enrollment_withdrawals"),
+        )
+      ).rowCount,
+    ).toBe(0);
+    // An expired request cannot be withdrawn.
+    f.advance(86400000);
+    await expect(
+      f.service.withdrawIdentityEnrollment(
+        f.token,
+        org,
+        f.server,
+        again.enrollment_id,
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "ENROLLMENT_NOT_PENDING" });
+    expect(f.reads()).toBe(0);
+  }));
+
+it("lets a second adult with player:enroll withdraw another adult's request, once, across different keys", () =>
+  operationLimitFixture(async (f) => {
+    const receipt = await f.service.enrollIdentity(
+        f.token,
+        org,
+        f.server,
+        { edition: "bedrock", requested_name: "Family Player" },
+        randomUUID(),
+      ),
+      other = await member("org_admin");
+    // Two adults withdraw concurrently with their own keys: exactly one wins.
+    const results = await Promise.allSettled(
+      [f.token, other].map((t) =>
+        f.service.withdrawIdentityEnrollment(
+          t,
+          org,
+          f.server,
+          receipt.enrollment_id,
+          randomUUID(),
+        ),
+      ),
+    );
+    const won = results.flatMap((r) =>
+      r.status === "fulfilled" ? [r.value] : [],
+    );
+    expect(won).toHaveLength(1);
+    const lost = results.find((r) => r.status === "rejected");
+    expect(lost?.status === "rejected" && lost.reason).toMatchObject({
+      status: 409,
+      code: "ENROLLMENT_NOT_PENDING",
+    });
+    // A child account (even holding the admin role) cannot withdraw.
+    const second = await f.service.enrollIdentity(
+      f.token,
+      org,
+      f.server,
+      { edition: "java", requested_name: "ChildCannot" },
+      randomUUID(),
+    );
+    await expect(
+      f.service.withdrawIdentityEnrollment(
+        child,
+        org,
+        f.server,
+        second.enrollment_id,
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    // The other adult withdraws a request the first adult made.
+    const byOther = await f.service.withdrawIdentityEnrollment(
+      other,
+      org,
+      f.server,
+      second.enrollment_id,
+      randomUUID(),
+    );
+    expect(byOther.enrollment_id).toBe(second.enrollment_id);
+  }));
+
+it("keeps exact-name matching on withdrawal: case variants stay separate pending requests (ADR 0028)", () =>
+  operationLimitFixture(async (f) => {
+    const upper = await f.service.enrollIdentity(
+        f.token,
+        org,
+        f.server,
+        { edition: "java", requested_name: "Alice" },
+        randomUUID(),
+      ),
+      lower = await f.service.enrollIdentity(
+        f.token,
+        org,
+        f.server,
+        { edition: "java", requested_name: "alice" },
+        randomUUID(),
+      );
+    expect(lower.enrollment_id).not.toBe(upper.enrollment_id);
+    await f.service.withdrawIdentityEnrollment(
+      f.token,
+      org,
+      f.server,
+      upper.enrollment_id,
+      randomUUID(),
+    );
+    const states = Object.fromEntries(
+      (await f.service.identityEnrollments(f.token, org, f.server)).items.map(
+        (r) => [r.requested_name, r.state],
+      ),
+    );
+    expect(states).toEqual({ Alice: "withdrawn", alice: "pending" });
+    // The exact pending name is still refused; withdrawal frees only "Alice".
+    await expect(
+      f.service.enrollIdentity(
+        f.token,
+        org,
+        f.server,
+        { edition: "java", requested_name: "alice" },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "ENROLLMENT_PENDING" });
+    await f.service.enrollIdentity(
+      f.token,
+      org,
+      f.server,
+      { edition: "java", requested_name: "Alice" },
+      randomUUID(),
+    );
+  }));

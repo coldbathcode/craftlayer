@@ -851,10 +851,34 @@ export function ServerConsole() {
                                 </span>
                               </div>
                               <span className="server-state">
-                                {r.expired
-                                  ? "Expired · unverified"
-                                  : "Pending · no access"}
+                                {r.state === "withdrawn"
+                                  ? "Withdrawn · unverified"
+                                  : r.expired
+                                    ? "Expired · unverified"
+                                    : "Pending · no access"}
                               </span>
+                              {canEnroll &&
+                              r.state === "pending" &&
+                              !r.expired ? (
+                                <button
+                                  type="button"
+                                  className="server-text-button"
+                                  disabled={busy}
+                                  aria-label={`Withdraw request for ${r.requested_name}`}
+                                  onClick={() =>
+                                    void action(async (api) => {
+                                      await api.withdrawIdentityEnrollment(
+                                        selected.id,
+                                        r.id,
+                                        crypto.randomUUID(),
+                                      );
+                                      return "Identity request withdrawn. No game access was granted.";
+                                    })
+                                  }
+                                >
+                                  Withdraw
+                                </button>
+                              ) : null}
                             </li>
                           ))}
                         </ul>
