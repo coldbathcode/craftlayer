@@ -121,6 +121,7 @@ export const operationView = z.strictObject({
     "observe",
     "unregister",
     "identity_enroll",
+    "identity_withdraw",
     "backup_policy",
     "backup_request",
     "server_action",

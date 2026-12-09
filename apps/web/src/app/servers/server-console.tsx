@@ -870,6 +870,7 @@ export function ServerConsole() {
                                       await api.withdrawIdentityEnrollment(
                                         selected.id,
                                         r.id,
+                                        crypto.randomUUID(),
                                       );
                                       return "Identity request withdrawn. No game access was granted.";
                                     })

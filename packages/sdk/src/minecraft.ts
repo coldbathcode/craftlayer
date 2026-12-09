@@ -109,11 +109,15 @@ export function minecraftClient(
         identityEnrollmentAccepted,
         { ...context, method: "POST", json: input, idempotencyKey: key },
       ),
-    withdrawIdentityEnrollment: (id: string, enrollmentId: string) =>
+    withdrawIdentityEnrollment: (
+      id: string,
+      enrollmentId: string,
+      key: string,
+    ) =>
       identityRequest(
         `/api/v1/servers/${encodeURIComponent(id)}/identity-enrollments/${encodeURIComponent(enrollmentId)}/withdraw`,
         identityEnrollmentWithdrawn,
-        { ...context, method: "POST" },
+        { ...context, method: "POST", idempotencyKey: key },
       ),
     observe: (id: string, version: number, key: string) =>
       identityRequest(

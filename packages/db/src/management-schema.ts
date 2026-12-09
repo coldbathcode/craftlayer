@@ -186,11 +186,22 @@ export const minecraftIdentityEnrollmentWithdrawals = pgTable(
   {
     organizationId: uuid("organization_id").notNull(),
     enrollmentId: uuid("enrollment_id").notNull(),
+    serverId: uuid("server_id").notNull(),
+    operationId: uuid("operation_id").notNull(),
     withdrawnBy: uuid("withdrawn_by").notNull(),
     withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }).notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.enrollmentId] }),
+    unique().on(t.organizationId, t.operationId),
+    foreignKey({
+      columns: [t.organizationId, t.serverId, t.operationId],
+      foreignColumns: [
+        managementOperations.organizationId,
+        managementOperations.serverId,
+        managementOperations.id,
+      ],
+    }),
     foreignKey({
       columns: [t.organizationId, t.enrollmentId],
       foreignColumns: [

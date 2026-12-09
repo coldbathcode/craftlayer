@@ -218,6 +218,7 @@ export async function registerMinecraft(
           org(r),
           r.params.id,
           r.params.enrollment_id,
+          key(r),
         ),
       ),
   );

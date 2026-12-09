@@ -76,6 +76,7 @@ export const identityEnrollmentAccepted = z.strictObject({
   server_id: z.uuid(),
 });
 export const identityEnrollmentWithdrawn = z.strictObject({
+  operation_id: z.uuid(),
   enrollment_id: z.uuid(),
   server_id: z.uuid(),
   withdrawn_at: z.iso.datetime(),

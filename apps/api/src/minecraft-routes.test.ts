@@ -80,6 +80,7 @@ it("routes a pending identity withdrawal to the scoped server and request", asyn
   const calls: unknown[][] = [],
     server = "00000000-0000-4000-8000-000000000001",
     enrollment = "00000000-0000-4000-8000-000000000003",
+    key = "00000000-0000-4000-8000-000000000004",
     org = "00000000-0000-4000-8000-000000000002";
   const app = await buildApp({
     auth: {
@@ -90,6 +91,7 @@ it("routes a pending identity withdrawal to the scoped server and request", asyn
       withdrawIdentityEnrollment: async (...args: unknown[]) => {
         calls.push(args);
         return {
+          operation_id: key,
           enrollment_id: enrollment,
           server_id: server,
           withdrawn_at: "2026-12-09T00:00:00.000Z",
@@ -106,22 +108,31 @@ it("routes a pending identity withdrawal to the scoped server and request", asyn
       "x-csrf-token": "synthetic",
       origin: "http://localhost:3000",
     };
-    const result = await app.inject({
+    const missingKey = await app.inject({
       method: "POST",
       url: `/api/v1/servers/${server}/identity-enrollments/${enrollment}/withdraw`,
       headers,
     });
+    expect(missingKey.statusCode).toBe(400);
+    expect(missingKey.json().error.code).toBe("IDEMPOTENCY_REQUIRED");
+    expect(calls).toHaveLength(0);
+    const result = await app.inject({
+      method: "POST",
+      url: `/api/v1/servers/${server}/identity-enrollments/${enrollment}/withdraw`,
+      headers: { ...headers, "idempotency-key": key },
+    });
     expect(result.statusCode).toBe(200);
     expect(result.json()).toEqual({
+      operation_id: key,
       enrollment_id: enrollment,
       server_id: server,
       withdrawn_at: "2026-12-09T00:00:00.000Z",
     });
-    expect(calls).toEqual([["synthetic", org, server, enrollment]]);
+    expect(calls).toEqual([["synthetic", org, server, enrollment, key]]);
     const invalid = await app.inject({
       method: "POST",
       url: `/api/v1/servers/${server}/identity-enrollments/not-a-uuid/withdraw`,
-      headers,
+      headers: { ...headers, "idempotency-key": key },
     });
     expect(invalid.statusCode).toBe(400);
     expect(calls).toHaveLength(1);

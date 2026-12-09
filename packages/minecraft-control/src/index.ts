@@ -651,31 +651,55 @@ export class MinecraftControl {
   /**
    * Withdraw a pending, unexpired request. The request row stays immutable and
    * retained; an append-only withdrawal record removes it from deduplication and
-   * capacity. Withdrawal only removes a pending name, so it needs the same
-   * player:enroll grant as requesting and never verifies or grants anything.
+   * capacity. Like a request, it is a durable management operation replayed by
+   * the caller's idempotency key. Withdrawal only removes a pending name, so it
+   * needs the same player:enroll grant as requesting (any current holder, not
+   * only the requester) and never verifies or grants anything.
    */
   async withdrawIdentityEnrollment(
     token: string,
     org: string,
     id: string,
     enrollmentId: string,
+    key: string,
   ) {
     z.uuid().parse(enrollmentId);
-    const located = await this.#locate(token, org, id);
+    const located = await this.#locate(token, org, id),
+      body = { server_id: id, enrollment_id: enrollmentId };
     return this.#scope(
       token,
       org,
       located.environment_id,
       "player:enroll",
-      async (c, p) => {
-        await this.#server(c, org, id);
+      async (c, p, _a, project) => {
+        // The server row lock serializes withdrawals and same-key retries.
+        const server = await this.#server(c, org, id);
+        const replay = await this.#replay(
+          c,
+          org,
+          p.user.id,
+          "identity_withdraw",
+          key,
+          body,
+        );
+        if (replay) {
+          const old = (
+            await c.query<{ withdrawn_at: Date }>(
+              "select withdrawn_at from minecraft_identity_enrollment_withdrawals where organization_id=$1 and operation_id=$2",
+              [org, replay.id],
+            )
+          ).rows[0];
+          if (!old) denied("WITHDRAWAL_RECEIPT_MISSING");
+          return identityEnrollmentWithdrawn.parse({
+            operation_id: replay.id,
+            enrollment_id: enrollmentId,
+            server_id: id,
+            withdrawn_at: old.withdrawn_at.toISOString(),
+          });
+        }
         const row = (
-          await c.query<{
-            operation_id: string;
-            expires_at: Date;
-            withdrawn: boolean;
-          }>(
-            "select e.operation_id,e.expires_at,exists(select 1 from minecraft_identity_enrollment_withdrawals w where w.organization_id=e.organization_id and w.enrollment_id=e.id) withdrawn from minecraft_identity_enrollments e where e.organization_id=$1 and e.server_id=$2 and e.id=$3",
+          await c.query<{ expires_at: Date; withdrawn: boolean }>(
+            "select e.expires_at,exists(select 1 from minecraft_identity_enrollment_withdrawals w where w.organization_id=e.organization_id and w.enrollment_id=e.id) withdrawn from minecraft_identity_enrollments e where e.organization_id=$1 and e.server_id=$2 and e.id=$3",
             [org, id, enrollmentId],
           )
         ).rows[0];
@@ -687,21 +711,38 @@ export class MinecraftControl {
             "ENROLLMENT_NOT_PENDING",
             "This request has already been withdrawn or has expired.",
           );
-        // The server row lock serializes withdrawals; the primary key is the backstop.
+        const operation = randomUUID();
         await c.query(
-          "insert into minecraft_identity_enrollment_withdrawals(organization_id,enrollment_id,withdrawn_by,withdrawn_at) values($1,$2,$3,$4)",
-          [org, enrollmentId, p.user.id, now],
+          "insert into management_operations(id,organization_id,project_id,environment_id,server_id,actor_id,session_id,kind,request_key,request_hash,state,fence,deadline,created_at,finished_at) values($1,$2,$3,$4,$5,$6,$7,'identity_withdraw',$8,$9,'succeeded',0,$10,$10,$10)",
+          [
+            operation,
+            org,
+            project,
+            server.environment_id,
+            id,
+            p.user.id,
+            p.sessionId,
+            key,
+            managementHash(body),
+            now,
+          ],
+        );
+        // The primary key backstops one withdrawal per request.
+        await c.query(
+          "insert into minecraft_identity_enrollment_withdrawals(organization_id,enrollment_id,server_id,operation_id,withdrawn_by,withdrawn_at) values($1,$2,$3,$4,$5,$6)",
+          [org, enrollmentId, id, operation, p.user.id, now],
         );
         await this.#event(
           c,
           org,
           p,
-          row.operation_id,
+          operation,
           "server.identity_enrollment_withdrawn",
           id,
           { enrollment_id: enrollmentId },
         );
         return identityEnrollmentWithdrawn.parse({
+          operation_id: operation,
           enrollment_id: enrollmentId,
           server_id: id,
           withdrawn_at: now.toISOString(),
