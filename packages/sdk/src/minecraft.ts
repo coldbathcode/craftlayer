@@ -5,6 +5,7 @@ import {
   identityEnrollmentAccepted,
   identityEnrollmentPage,
   type identityEnrollmentRequest,
+  identityEnrollmentWithdrawn,
   itemsSchema,
   operationAccepted,
   operationView,
@@ -107,6 +108,12 @@ export function minecraftClient(
         `/api/v1/servers/${encodeURIComponent(id)}/identity-enrollments`,
         identityEnrollmentAccepted,
         { ...context, method: "POST", json: input, idempotencyKey: key },
+      ),
+    withdrawIdentityEnrollment: (id: string, enrollmentId: string) =>
+      identityRequest(
+        `/api/v1/servers/${encodeURIComponent(id)}/identity-enrollments/${encodeURIComponent(enrollmentId)}/withdraw`,
+        identityEnrollmentWithdrawn,
+        { ...context, method: "POST" },
       ),
     observe: (id: string, version: number, key: string) =>
       identityRequest(

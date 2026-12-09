@@ -15,6 +15,7 @@ import {
   identityEnrollmentAccepted,
   identityEnrollmentPage,
   identityEnrollmentRequest,
+  identityEnrollmentWithdrawn,
   inventoryTarget,
   observationView,
   operationAccepted,
@@ -244,6 +245,7 @@ export class MinecraftControl {
     id: string,
     action: string,
     server: string,
+    extra: Record<string, string> = {},
   ) {
     await c.query(
       "insert into audit_events(organization_id,actor_id,action,target_id,outcome,details) values($1,$2,$3,$4,'allowed',$5)",
@@ -253,6 +255,7 @@ export class MinecraftControl {
         action,
         server,
         {
+          ...extra,
           operation_id: id,
           source: requestContext.getStore() ? "rest" : "internal",
           ...(requestContext.getStore()
@@ -481,7 +484,9 @@ export class MinecraftControl {
           denied("CURSOR_DENIED", 404);
         const rows = (
           await c.query<ServerRow>(
-            "select * from minecraft_servers where organization_id=$1 and environment_id=$2 and ($3::uuid is null or id>$3) order by id limit 51",
+            // RV-06: registration order, with the UUID only as a tie-break. The
+            // UUID cursor resolves to its exact stored timestamp in PostgreSQL.
+            "select * from minecraft_servers where organization_id=$1 and environment_id=$2 and ($3::uuid is null or (created_at,id)>(select created_at,id from minecraft_servers where organization_id=$1 and environment_id=$2 and id=$3)) order by created_at,id limit 51",
             [org, environment, cursor ?? null],
           )
         ).rows;
@@ -571,7 +576,7 @@ export class MinecraftControl {
         if (
           (
             await c.query(
-              "select 1 from minecraft_identity_enrollments where organization_id=$1 and server_id=$2 and edition=$3 and requested_name=$4 and expires_at>$5 limit 1",
+              "select 1 from minecraft_identity_enrollments e where organization_id=$1 and server_id=$2 and edition=$3 and requested_name=$4 and expires_at>$5 and not exists (select 1 from minecraft_identity_enrollment_withdrawals w where w.organization_id=e.organization_id and w.enrollment_id=e.id) limit 1",
               [org, id, request.edition, request.requested_name, now],
             )
           ).rowCount
@@ -584,7 +589,7 @@ export class MinecraftControl {
         await this.#admit(c, org, row.environment_id, p.user.id);
         const count = (
           await c.query<{ total: number }>(
-            "select count(*)::int total from minecraft_identity_enrollments where organization_id=$1 and server_id=$2 and expires_at>$3",
+            "select count(*)::int total from minecraft_identity_enrollments e where organization_id=$1 and server_id=$2 and expires_at>$3 and not exists (select 1 from minecraft_identity_enrollment_withdrawals w where w.organization_id=e.organization_id and w.enrollment_id=e.id)",
             [org, id, now],
           )
         ).rows[0];
@@ -643,6 +648,67 @@ export class MinecraftControl {
       },
     );
   }
+  /**
+   * Withdraw a pending, unexpired request. The request row stays immutable and
+   * retained; an append-only withdrawal record removes it from deduplication and
+   * capacity. Withdrawal only removes a pending name, so it needs the same
+   * player:enroll grant as requesting and never verifies or grants anything.
+   */
+  async withdrawIdentityEnrollment(
+    token: string,
+    org: string,
+    id: string,
+    enrollmentId: string,
+  ) {
+    z.uuid().parse(enrollmentId);
+    const located = await this.#locate(token, org, id);
+    return this.#scope(
+      token,
+      org,
+      located.environment_id,
+      "player:enroll",
+      async (c, p) => {
+        await this.#server(c, org, id);
+        const row = (
+          await c.query<{
+            operation_id: string;
+            expires_at: Date;
+            withdrawn: boolean;
+          }>(
+            "select e.operation_id,e.expires_at,exists(select 1 from minecraft_identity_enrollment_withdrawals w where w.organization_id=e.organization_id and w.enrollment_id=e.id) withdrawn from minecraft_identity_enrollments e where e.organization_id=$1 and e.server_id=$2 and e.id=$3",
+            [org, id, enrollmentId],
+          )
+        ).rows[0];
+        if (!row) denied("NOT_FOUND", 404);
+        const now = new Date(this.#now());
+        if (row.withdrawn || row.expires_at.getTime() <= now.getTime())
+          throw new AuthError(
+            409,
+            "ENROLLMENT_NOT_PENDING",
+            "This request has already been withdrawn or has expired.",
+          );
+        // The server row lock serializes withdrawals; the primary key is the backstop.
+        await c.query(
+          "insert into minecraft_identity_enrollment_withdrawals(organization_id,enrollment_id,withdrawn_by,withdrawn_at) values($1,$2,$3,$4)",
+          [org, enrollmentId, p.user.id, now],
+        );
+        await this.#event(
+          c,
+          org,
+          p,
+          row.operation_id,
+          "server.identity_enrollment_withdrawn",
+          id,
+          { enrollment_id: enrollmentId },
+        );
+        return identityEnrollmentWithdrawn.parse({
+          enrollment_id: enrollmentId,
+          server_id: id,
+          withdrawn_at: now.toISOString(),
+        });
+      },
+    );
+  }
   async identityEnrollments(
     token: string,
     org: string,
@@ -676,8 +742,9 @@ export class MinecraftControl {
             requested_name: string;
             created_at: Date;
             expires_at: Date;
+            withdrawn_at: Date | null;
           }>(
-            "select id,edition,requested_name,created_at,expires_at from minecraft_identity_enrollments where organization_id=$1 and server_id=$2 and ($3::uuid is null or (created_at,id)<(select created_at,id from minecraft_identity_enrollments where organization_id=$1 and server_id=$2 and id=$3)) order by created_at desc,id desc limit 51",
+            "select e.id,e.edition,e.requested_name,e.created_at,e.expires_at,w.withdrawn_at from minecraft_identity_enrollments e left join minecraft_identity_enrollment_withdrawals w on w.organization_id=e.organization_id and w.enrollment_id=e.id where e.organization_id=$1 and e.server_id=$2 and ($3::uuid is null or (e.created_at,e.id)<(select created_at,id from minecraft_identity_enrollments where organization_id=$1 and server_id=$2 and id=$3)) order by e.created_at desc,e.id desc limit 51",
             [org, id, cursor ?? null],
           )
         ).rows;
@@ -689,11 +756,12 @@ export class MinecraftControl {
               server_id: id,
               edition: r.edition,
               requested_name: r.requested_name,
-              state: "pending",
+              state: r.withdrawn_at ? "withdrawn" : "pending",
               reason: "authenticated_bridge_unavailable",
               created_at: r.created_at.toISOString(),
               expires_at: r.expires_at.toISOString(),
               expired: r.expires_at.getTime() <= this.#now(),
+              withdrawn_at: r.withdrawn_at?.toISOString() ?? null,
               identity_verified: false,
               access_granted: false,
             }),
@@ -987,7 +1055,7 @@ export class MinecraftControl {
             outcome: string;
             details: { operation_id: string };
           }>(
-            "select action,created_at,outcome,details from audit_events where organization_id=$1 and target_id=$2 and action in ('server.adopted_read_only','server.observation_requested','server.observation_recorded','server.observation_failed','server.unregistered','server.identity_enrollment_requested') order by id desc limit 30",
+            "select action,created_at,outcome,details from audit_events where organization_id=$1 and target_id=$2 and action in ('server.adopted_read_only','server.observation_requested','server.observation_recorded','server.observation_failed','server.unregistered','server.identity_enrollment_requested','server.identity_enrollment_withdrawn') order by id desc limit 30",
             [org, id],
           )
         ).rows;

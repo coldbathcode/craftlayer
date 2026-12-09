@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -33,6 +34,13 @@ export const minecraftServers = pgTable(
       .defaultNow(),
   },
   (t) => [
+    // SQL 0043: stable server pages in registration order.
+    index("minecraft_servers_registration_order").on(
+      t.organizationId,
+      t.environmentId,
+      t.createdAt,
+      t.id,
+    ),
     unique().on(t.organizationId, t.id),
     unique().on(t.organizationId, t.projectId, t.environmentId, t.id),
     unique().on(t.organizationId, t.environmentId, t.targetId),
@@ -166,6 +174,32 @@ export const minecraftIdentityEnrollments = pgTable(
     }),
     foreignKey({
       columns: [t.organizationId, t.requestedBy],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+  ],
+);
+
+// SQL 0043: append-only withdrawal of a pending request; the request row itself
+// stays immutable. No verified/access columns.
+export const minecraftIdentityEnrollmentWithdrawals = pgTable(
+  "minecraft_identity_enrollment_withdrawals",
+  {
+    organizationId: uuid("organization_id").notNull(),
+    enrollmentId: uuid("enrollment_id").notNull(),
+    withdrawnBy: uuid("withdrawn_by").notNull(),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.enrollmentId] }),
+    foreignKey({
+      columns: [t.organizationId, t.enrollmentId],
+      foreignColumns: [
+        minecraftIdentityEnrollments.organizationId,
+        minecraftIdentityEnrollments.id,
+      ],
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.withdrawnBy],
       foreignColumns: [memberships.organizationId, memberships.userId],
     }),
   ],

@@ -163,6 +163,7 @@ export const serverActivity = z.strictObject({
           "server.observation_failed",
           "server.unregistered",
           "server.identity_enrollment_requested",
+          "server.identity_enrollment_withdrawn",
           "server.backup_policy_set",
           "server.backup_requested",
           "server.backup_legal_hold_changed",

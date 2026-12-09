@@ -60,11 +60,13 @@ export const pendingIdentityEnrollment = z.strictObject({
   server_id: z.uuid(),
   edition: z.enum(["java", "bedrock"]),
   requested_name: displayName,
-  state: z.literal("pending"),
+  // A withdrawn request is retained as history; it never verified anyone.
+  state: z.enum(["pending", "withdrawn"]),
   reason: z.literal("authenticated_bridge_unavailable"),
   created_at: z.iso.datetime(),
   expires_at: z.iso.datetime(),
   expired: z.boolean(),
+  withdrawn_at: z.iso.datetime().nullable(),
   identity_verified: z.literal(false),
   access_granted: z.literal(false),
 });
@@ -72,6 +74,11 @@ export const identityEnrollmentAccepted = z.strictObject({
   operation_id: z.uuid(),
   enrollment_id: z.uuid(),
   server_id: z.uuid(),
+});
+export const identityEnrollmentWithdrawn = z.strictObject({
+  enrollment_id: z.uuid(),
+  server_id: z.uuid(),
+  withdrawn_at: z.iso.datetime(),
 });
 export type AuthenticatedGameIdentity = z.infer<
   typeof authenticatedGameIdentity

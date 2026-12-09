@@ -75,3 +75,57 @@ it("opens host management to a remote deployment only when private entry and MFA
     }
   }
 });
+
+it("routes a pending identity withdrawal to the scoped server and request", async () => {
+  const calls: unknown[][] = [],
+    server = "00000000-0000-4000-8000-000000000001",
+    enrollment = "00000000-0000-4000-8000-000000000003",
+    org = "00000000-0000-4000-8000-000000000002";
+  const app = await buildApp({
+    auth: {
+      verifyCsrf: () => true,
+      recordDenied: async () => {},
+    } as unknown as IdentityService,
+    minecraft: {
+      withdrawIdentityEnrollment: async (...args: unknown[]) => {
+        calls.push(args);
+        return {
+          enrollment_id: enrollment,
+          server_id: server,
+          withdrawn_at: "2026-12-09T00:00:00.000Z",
+        };
+      },
+    } as unknown as MinecraftApi,
+    publicUrl: "http://localhost:3000",
+    readiness: async () => true,
+  });
+  try {
+    const headers = {
+      cookie: "craftlayer_session=synthetic",
+      "x-craftlayer-organization": org,
+      "x-csrf-token": "synthetic",
+      origin: "http://localhost:3000",
+    };
+    const result = await app.inject({
+      method: "POST",
+      url: `/api/v1/servers/${server}/identity-enrollments/${enrollment}/withdraw`,
+      headers,
+    });
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toEqual({
+      enrollment_id: enrollment,
+      server_id: server,
+      withdrawn_at: "2026-12-09T00:00:00.000Z",
+    });
+    expect(calls).toEqual([["synthetic", org, server, enrollment]]);
+    const invalid = await app.inject({
+      method: "POST",
+      url: `/api/v1/servers/${server}/identity-enrollments/not-a-uuid/withdraw`,
+      headers,
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(calls).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+});
