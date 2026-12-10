@@ -171,16 +171,24 @@ export class PlayerController {
     this.#body?.quit(reason);
     this.#body = null;
     this.#state = "stopped";
+    // Whatever CraftLayer has not taken yet goes to disk before the final flush,
+    // which can take two request timeouts during an outage: a host shutdown's
+    // grace period (15 s in Compose) may end with SIGKILL before it finishes.
+    await this.#saveJournal();
     await this.#flush();
-    // Whatever CraftLayer did not take yet is kept on disk for the next start.
+    // Saved again so a flush that worked removes the file, or keeps what is left.
+    await this.#saveJournal();
+    await this.#options.api
+      .report(this.#player.id, "stopped", this.#observation("Stopped"))
+      .catch(() => {});
+  }
+
+  async #saveJournal() {
     await this.#journal.save(this.#journalFile).catch((error) => {
       this.#options.log(
         `player ${this.#player.id}: ${this.#journal.size} block changes not saved: ${String(error)}`,
       );
     });
-    await this.#options.api
-      .report(this.#player.id, "stopped", this.#observation("Stopped"))
-      .catch(() => {});
   }
 
   async #lifecycle() {

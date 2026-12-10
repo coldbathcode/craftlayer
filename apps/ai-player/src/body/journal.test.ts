@@ -1,4 +1,11 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -313,6 +320,56 @@ describe("block journal (decision 11)", () => {
       expect(await restarted.load(file)).toBe(0);
       expect(await new BlockJournal({ task: () => "" }).load(file)).toBe(0);
       await expect(readFile(file)).rejects.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("overlapping flushes during an outage share one follow-up attempt", async () => {
+    const { bot, world } = fakeBot();
+    const journal = new BlockJournal({ task: () => "Mine" });
+    journal.install(bot);
+    world.set("1,1,1", "stone");
+    await bot.dig({ position: { x: 1, y: 1, z: 1 }, name: "stone" });
+    let attempts = 0;
+    let fail = (_: Error) => {};
+    const send = async () => {
+      attempts++;
+      if (attempts === 1)
+        await new Promise<void>((_, reject) => {
+          fail = reject;
+        });
+      else throw new Error("CraftLayer unreachable");
+    };
+    const first = journal.flush(send);
+    // The pending poll (every 2 s) and the think loop keep asking while a request times out.
+    const callers = Array.from({ length: 20 }, () => journal.flush(send));
+    fail(new Error("timed out"));
+    const results = await Promise.allSettled([first, ...callers]);
+    // One running attempt and one shared follow-up, not one per caller.
+    expect(attempts).toBe(2);
+    expect(results.every((r) => r.status === "rejected")).toBe(true);
+    expect(journal.size).toBe(1);
+    // A later flush starts afresh.
+    await journal.flush(async () => {});
+    expect(journal.size).toBe(0);
+  });
+
+  it("writes the saved file atomically and counts only changes it added on load", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "journal-"));
+    const file = join(dir, "player.json");
+    try {
+      const { bot, world } = fakeBot();
+      const journal = new BlockJournal({ task: () => "Build" });
+      journal.install(bot);
+      world.set("1,1,1", "stone");
+      await bot.dig({ position: { x: 1, y: 1, z: 1 }, name: "stone" });
+      await journal.save(file);
+      // No temporary file is left beside it.
+      expect(await readdir(dir)).toEqual(["player.json"]);
+      // The same change is still waiting here, so loading adds nothing.
+      expect(await journal.load(file)).toBe(0);
+      expect(journal.size).toBe(1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

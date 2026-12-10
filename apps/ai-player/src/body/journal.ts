@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Vec3 } from "vec3";
 import { z } from "zod";
@@ -68,6 +68,8 @@ export class BlockJournal {
   #refused = 0;
   #lastRefusal: string | null = null;
   #flushing: Promise<void> | null = null;
+  /** The one follow-up flush shared by everyone who asked during a running flush. */
+  #again: Promise<void> | null = null;
   readonly #task: () => string;
   readonly #now: () => Date;
   constructor(options: { task: () => string; now?: () => Date }) {
@@ -142,12 +144,22 @@ export class BlockJournal {
    * Sends waiting changes in batches, oldest first. A batch that fails stays at
    * the front and is sent again on the next flush; the API ignores ids it has.
    * A batch CraftLayer refuses for good (see `permanentRefusal`) is set aside
-   * and counted instead, so it cannot stall the queue. A flush that starts while
-   * another runs waits for it and then sends what is left, so a final flush on
-   * stop also covers changes made during the earlier one.
+   * and counted instead, so it cannot stall the queue. Callers that ask while a
+   * flush runs share one follow-up flush, which starts when the running one
+   * ends and sends what is left. So a final flush on stop covers changes made
+   * during the earlier one, and overlapping callers during an outage make at
+   * most one extra attempt instead of queueing one each.
    */
   async flush(send: (changes: BlockChange[]) => Promise<void>): Promise<void> {
-    while (this.#flushing) await this.#flushing.catch(() => {});
+    if (this.#flushing) {
+      this.#again ??= this.#flushing
+        .catch(() => {})
+        .then(() => {
+          this.#again = null;
+          return this.flush(send);
+        });
+      return this.#again;
+    }
     const run = this.#send(send);
     this.#flushing = run;
     try {
@@ -176,6 +188,8 @@ export class BlockJournal {
   /**
    * Writes the changes still waiting to `file` (owner-only), or removes the file
    * when none wait. Called when the player stops, so a restart can send them.
+   * The file is written beside it and renamed into place, so a crash while
+   * writing leaves the previous file, never a damaged one.
    */
   async save(file: string): Promise<void> {
     if (!this.#pending.length) {
@@ -183,13 +197,15 @@ export class BlockJournal {
       return;
     }
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-    await writeFile(file, JSON.stringify(this.#pending), { mode: 0o600 });
+    const temporary = `${file}.${process.pid}.tmp`;
+    await writeFile(temporary, JSON.stringify(this.#pending), { mode: 0o600 });
+    await rename(temporary, file);
   }
 
   /**
    * Puts changes saved by `save` back in front of the queue (they are older) and
    * removes the file. A missing or unreadable file restores nothing. Returns how
-   * many were restored.
+   * many were added (ids already waiting are not counted).
    */
   async load(file: string): Promise<number> {
     let text: string;
@@ -206,13 +222,11 @@ export class BlockJournal {
       saved = [];
     }
     const known = new Set(this.#pending.map((c) => c.id));
-    this.#pending = [
-      ...saved.filter((c) => !known.has(c.id)),
-      ...this.#pending,
-    ];
+    const added = saved.filter((c) => !known.has(c.id));
+    this.#pending = [...added, ...this.#pending];
     this.#trim();
     await rm(file, { force: true });
-    return saved.length;
+    return added.length;
   }
   #trim() {
     if (this.#pending.length > JOURNAL_BUFFER) {

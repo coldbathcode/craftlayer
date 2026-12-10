@@ -406,7 +406,13 @@ function BlockChangesTab({
     setStatus({ kind: "working", text: "Loading older changes…" });
     try {
       const page = await api.blockJournal(player.id, more);
-      setView((current) => mergeBlockChanges(current, page, "older"));
+      // A refresh may have restarted the list meanwhile; this page then belongs to
+      // the old list, and merging it would leave a gap.
+      setView((current) =>
+        current?.next === more
+          ? mergeBlockChanges(current, page, "older")
+          : current,
+      );
       setStatus(idle);
     } catch (error) {
       setStatus({ kind: "failed", text: friendly(error) });
