@@ -8,7 +8,12 @@ import type {
 } from "@craftlayer/contracts";
 import { ApiError, aiPlayerClient } from "@craftlayer/sdk";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { blockPlace, describeBlockChange } from "./block-changes";
+import {
+  type BlockChangesView,
+  blockPlace,
+  describeBlockChange,
+  mergeBlockChanges,
+} from "./block-changes";
 import { ago, friendly } from "./lib";
 import { ModelServices } from "./model-services";
 import { Card, Confirm, StatusLine } from "./parts";
@@ -354,7 +359,7 @@ function PlayerDetail({
         <Tasks family={family} player={player} refresh={refresh} />
       ) : null}
       {tab === "changes" ? (
-        <BlockChangesTab family={family} player={player} />
+        <BlockChangesTab key={player.id} family={family} player={player} />
       ) : null}
       {tab === "spending" ? (
         <SpendingTab family={family} player={player} />
@@ -380,10 +385,13 @@ function BlockChangesTab({
     30000,
     family.lost,
   );
-  const [older, setOlder] = useState<BlockChange[]>([]);
-  const [next, setNext] = useState<number | null | undefined>(undefined);
+  const [view, setView] = useState<BlockChangesView<BlockChange> | null>(null);
   const [status, setStatus] = useState<ActionStatus>(idle);
-  if (!latest.value)
+  useEffect(() => {
+    const page = latest.value;
+    if (page) setView((current) => mergeBlockChanges(current, page, "latest"));
+  }, [latest.value]);
+  if (!view)
     return (
       <Card>
         <p className="fam-quiet">
@@ -391,17 +399,14 @@ function BlockChangesTab({
         </p>
       </Card>
     );
-  const newest = latest.value.changes;
-  const seen = new Set(newest.map((c) => c.seq));
-  const rows = [...newest, ...older.filter((c) => !seen.has(c.seq))];
-  const more = next === undefined ? latest.value.next_before : next;
+  const rows = view.rows;
+  const more = view.next;
   async function loadOlder() {
     if (!more) return;
     setStatus({ kind: "working", text: "Loading older changes…" });
     try {
       const page = await api.blockJournal(player.id, more);
-      setOlder((list) => [...list, ...page.changes]);
-      setNext(page.next_before);
+      setView((current) => mergeBlockChanges(current, page, "older"));
       setStatus(idle);
     } catch (error) {
       setStatus({ kind: "failed", text: friendly(error) });

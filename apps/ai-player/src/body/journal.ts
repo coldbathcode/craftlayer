@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { Vec3 } from "vec3";
-import type { BlockChange } from "../api/client.js";
+import { z } from "zod";
+import { type BlockChange, Refused } from "../api/client.js";
 
 type Point = { x: number; y: number; z: number };
 
@@ -24,6 +27,33 @@ export interface JournalBot {
 export const JOURNAL_BUFFER = 5000;
 /** The most the API accepts in one batch. */
 export const JOURNAL_BATCH = 50;
+/**
+ * Statuses that mean CraftLayer will refuse the same batch every time (invalid
+ * changes, or a player this host no longer runs). Network errors, timeouts,
+ * 401/403, 429 and 5xx are worth retrying; these are not.
+ */
+const PERMANENT = new Set([400, 404, 409, 413, 422]);
+
+/** The reason CraftLayer will never take this batch, or null when a retry may work. */
+export function permanentRefusal(error: unknown): string | null {
+  if (error instanceof Refused && PERMANENT.has(error.status))
+    return `${error.code}: ${error.message}`.slice(0, 300);
+  return null;
+}
+
+/** What a saved journal file holds; checked on load so a damaged file is ignored. */
+const savedChanges = z.array(
+  z.object({
+    id: z.string(),
+    action: z.enum(["dig", "place"]),
+    position: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+    dimension: z.string(),
+    before: z.string(),
+    after: z.string(),
+    task: z.string(),
+    at: z.string(),
+  }),
+);
 
 /**
  * Decision 11: every block the AI player changes is journaled (where, what was
@@ -35,7 +65,9 @@ export const JOURNAL_BATCH = 50;
 export class BlockJournal {
   #pending: BlockChange[] = [];
   #dropped = 0;
-  #flushing = false;
+  #refused = 0;
+  #lastRefusal: string | null = null;
+  #flushing: Promise<void> | null = null;
   readonly #task: () => string;
   readonly #now: () => Date;
   constructor(options: { task: () => string; now?: () => Date }) {
@@ -50,6 +82,14 @@ export class BlockJournal {
   /** Changes lost because the buffer was full (CraftLayer unreachable for long). */
   get dropped(): number {
     return this.#dropped;
+  }
+  /** Changes set aside because CraftLayer refused their batch for good. */
+  get refused(): number {
+    return this.#refused;
+  }
+  /** Why the last batch was set aside. */
+  get lastRefusal(): string | null {
+    return this.#lastRefusal;
   }
 
   install(bot: JournalBot): void {
@@ -95,30 +135,90 @@ export class BlockJournal {
       task: oneLine(this.#task()).slice(0, 200) || "Idle",
       at: this.#now().toISOString(),
     });
-    if (this.#pending.length > JOURNAL_BUFFER) {
-      const extra = this.#pending.length - JOURNAL_BUFFER;
-      this.#pending.splice(0, extra);
-      this.#dropped += extra;
-    }
+    this.#trim();
   }
 
   /**
    * Sends waiting changes in batches, oldest first. A batch that fails stays at
    * the front and is sent again on the next flush; the API ignores ids it has.
+   * A batch CraftLayer refuses for good (see `permanentRefusal`) is set aside
+   * and counted instead, so it cannot stall the queue. A flush that starts while
+   * another runs waits for it and then sends what is left, so a final flush on
+   * stop also covers changes made during the earlier one.
    */
   async flush(send: (changes: BlockChange[]) => Promise<void>): Promise<void> {
-    if (this.#flushing) return;
-    this.#flushing = true;
+    while (this.#flushing) await this.#flushing.catch(() => {});
+    const run = this.#send(send);
+    this.#flushing = run;
     try {
-      while (this.#pending.length) {
-        const batch = this.#pending.slice(0, JOURNAL_BATCH);
-        await send(batch);
-        // Changes may have been added (or dropped) while sending; remove only what was sent.
-        const sent = new Set(batch.map((c) => c.id));
-        this.#pending = this.#pending.filter((c) => !sent.has(c.id));
-      }
+      await run;
     } finally {
-      this.#flushing = false;
+      if (this.#flushing === run) this.#flushing = null;
+    }
+  }
+  async #send(send: (changes: BlockChange[]) => Promise<void>) {
+    while (this.#pending.length) {
+      const batch = this.#pending.slice(0, JOURNAL_BATCH);
+      try {
+        await send(batch);
+      } catch (error) {
+        const reason = permanentRefusal(error);
+        if (reason === null) throw error;
+        this.#refused += batch.length;
+        this.#lastRefusal = reason;
+      }
+      // Changes may have been added (or dropped) while sending; remove only what was sent.
+      const sent = new Set(batch.map((c) => c.id));
+      this.#pending = this.#pending.filter((c) => !sent.has(c.id));
+    }
+  }
+
+  /**
+   * Writes the changes still waiting to `file` (owner-only), or removes the file
+   * when none wait. Called when the player stops, so a restart can send them.
+   */
+  async save(file: string): Promise<void> {
+    if (!this.#pending.length) {
+      await rm(file, { force: true });
+      return;
+    }
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+    await writeFile(file, JSON.stringify(this.#pending), { mode: 0o600 });
+  }
+
+  /**
+   * Puts changes saved by `save` back in front of the queue (they are older) and
+   * removes the file. A missing or unreadable file restores nothing. Returns how
+   * many were restored.
+   */
+  async load(file: string): Promise<number> {
+    let text: string;
+    try {
+      text = await readFile(file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+      throw error;
+    }
+    let saved: BlockChange[] = [];
+    try {
+      saved = savedChanges.parse(JSON.parse(text));
+    } catch {
+      saved = [];
+    }
+    const known = new Set(this.#pending.map((c) => c.id));
+    this.#pending = [
+      ...saved.filter((c) => !known.has(c.id)),
+      ...this.#pending,
+    ];
+    this.#trim();
+    await rm(file, { force: true });
+    return saved.length;
+  }
+  #trim() {
+    if (this.#pending.length > JOURNAL_BUFFER) {
+      const extra = this.#pending.length - JOURNAL_BUFFER;
+      this.#pending.splice(0, extra);
+      this.#dropped += extra;
     }
   }
 }
