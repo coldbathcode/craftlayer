@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { blockPlace, describeBlockChange } from "./block-changes";
+import { blockPlace, describeBlockChange } from "./block-changes.js";
 
 const base = {
   position: { x: 10, y: -59, z: -3 },
