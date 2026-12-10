@@ -92,7 +92,7 @@ export class BlockJournal {
       dimension: (bot.game?.dimension || "unknown").slice(0, 64),
       before: before.slice(0, 64),
       after: after.slice(0, 64),
-      task: (this.#task() || "Idle").slice(0, 200),
+      task: oneLine(this.#task()).slice(0, 200) || "Idle",
       at: this.#now().toISOString(),
     });
     if (this.#pending.length > JOURNAL_BUFFER) {
@@ -121,6 +121,17 @@ export class BlockJournal {
       this.#flushing = false;
     }
   }
+}
+
+/**
+ * Goals can be multi-line (dashboard instructions, master task goals), but the
+ * API takes the task as one non-blank line. A change it refuses would stay at
+ * the front of the queue and block the journal, so control characters become
+ * spaces here.
+ */
+function oneLine(text: string | null | undefined): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
+  return (text ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
 }
 
 function cell(position: Point, face: Point = { x: 0, y: 0, z: 0 }): Vec3 {

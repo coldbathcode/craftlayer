@@ -99,6 +99,27 @@ describe("block journal (decision 11)", () => {
     ]);
   });
 
+  it("keeps the task on one line, as the API requires, for a multi-line instruction", async () => {
+    const { bot, world } = fakeBot();
+    world.set("2,64,2", "dirt");
+    let goal = "  Build a wall\nthen\tdig a moat\r\n";
+    const journal = new BlockJournal({ task: () => goal });
+    journal.install(bot);
+    await bot.dig({ position: { x: 2, y: 64, z: 2 }, name: "dirt" });
+    goal = "\n\t ";
+    world.set("3,64,2", "dirt");
+    await bot.dig({ position: { x: 3, y: 64, z: 2 }, name: "dirt" });
+    const sent: BlockChange[] = [];
+    await journal.flush(async (c) => {
+      sent.push(...c);
+    });
+    // The API rejects control characters and blank tasks; one such change would block the journal.
+    expect(sent.map((c) => c.task)).toEqual([
+      "Build a wall then dig a moat",
+      "Idle",
+    ]);
+  });
+
   it("records nothing when the call fails or the block did not change", async () => {
     for (const options of [{ refuse: true }, { unchanged: true }]) {
       const { bot, world } = fakeBot(options);
