@@ -290,6 +290,41 @@ export const aiPlayerWorkerMessage = z.strictObject({
 export const aiPlayerWorkerMessages = z.strictObject({
   messages: z.array(aiPlayerWorkerMessage).min(1).max(20),
 });
+/** Decision 11: one block the AI player changed, as the worker saw it. */
+const blockName = z.string().regex(/^[a-z0-9_:.-]{1,64}$/);
+const coordinate = z.number().int().min(-30_000_000).max(30_000_000);
+export const aiPlayerBlockChangeInput = z.strictObject({
+  /** Chosen by the worker; a batch sent twice is stored once. */
+  id: z.uuid(),
+  action: z.enum(["dig", "place"]),
+  position: z.strictObject({
+    x: coordinate,
+    y: z.number().int().min(-4096).max(4096),
+    z: coordinate,
+  }),
+  dimension: blockName,
+  before: blockName,
+  after: blockName,
+  /** What the player was doing: the instruction or master task it worked on. */
+  task: line(200).min(1),
+  /** When the worker saw the change. */
+  at: z.iso.datetime(),
+});
+export type AiPlayerBlockChangeInput = z.infer<typeof aiPlayerBlockChangeInput>;
+export const aiPlayerBlockChanges = z.strictObject({
+  changes: z.array(aiPlayerBlockChangeInput).min(1).max(50),
+});
+export const aiPlayerBlockChange = aiPlayerBlockChangeInput.extend({
+  seq: z.number().int().positive(),
+  recorded_at: z.iso.datetime(),
+});
+export const aiPlayerBlockJournal = z.strictObject({
+  /** Newest first. */
+  changes: z.array(aiPlayerBlockChange).max(200),
+  /** Pass as `before` for the next (older) page; null when there is none. */
+  next_before: z.number().int().positive().nullable(),
+});
+export type AiPlayerBlockJournal = z.infer<typeof aiPlayerBlockJournal>;
 export const aiPlayerPending = z.strictObject({
   instructions: z
     .array(

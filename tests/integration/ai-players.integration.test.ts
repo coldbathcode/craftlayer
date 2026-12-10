@@ -683,6 +683,167 @@ describe("AI players (master plan G3)", () => {
     }
   }, 20000);
 
+  it("journals every block change once, for its own host's players only, and never edits it (G5, decision 11)", async () => {
+    const journalHost = await players.createHost(admin.token, org, "Digger");
+    const other = await players.createHost(admin.token, org, "Someone else");
+    const digger = await players.create(
+      admin.token,
+      org,
+      input("Digger", journalHost.id),
+    );
+    const host = await players.host(journalHost.token);
+    const change = (i: number, patch: Record<string, unknown> = {}) => ({
+      id: randomUUID(),
+      action: "dig" as const,
+      position: { x: i, y: 64, z: -3 },
+      dimension: "minecraft:overworld",
+      before: "oak_log",
+      after: "air",
+      task: "Collect oak logs",
+      at: new Date(now + i).toISOString(),
+      ...patch,
+    });
+    const first = [
+      change(0),
+      change(1, {
+        action: "place",
+        before: "air",
+        after: "cobblestone",
+        task: "Build a wall",
+      }),
+    ];
+    expect(
+      await players.journalBlocks(host, digger.id, { changes: first }),
+    ).toEqual({ stored: 2 });
+    // A batch sent again (lost acknowledgement) is stored once.
+    expect(
+      await players.journalBlocks(host, digger.id, { changes: first }),
+    ).toEqual({ stored: 0 });
+
+    // Another host cannot write or read this player's journal.
+    const stranger = await players.host(other.token);
+    await expect(
+      players.journalBlocks(stranger, digger.id, { changes: [change(2)] }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      players.journalBlocks(host, randomUUID(), { changes: [change(2)] }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      players.journalBlocks(host, digger.id, {
+        changes: [change(2, { before: "DROP TABLE" })],
+      }),
+    ).rejects.toThrow();
+
+    // Over HTTP with the bearer host token only; a revoked token is refused.
+    const posted = await app.inject({
+      method: "POST",
+      url: `/api/v1/ai-player-host/players/${digger.id}/block-changes`,
+      headers: { authorization: `Bearer ${journalHost.token}` },
+      payload: {
+        changes: Array.from({ length: 50 }, (_, i) => change(10 + i)),
+      },
+    });
+    expect(posted.statusCode).toBe(200);
+    expect(posted.json()).toEqual({ stored: 50 });
+    await players.revokeHost(admin.token, org, other.id);
+    const revoked = await app.inject({
+      method: "POST",
+      url: `/api/v1/ai-player-host/players/${digger.id}/block-changes`,
+      headers: { authorization: `Bearer ${other.token}` },
+      payload: { changes: [change(99)] },
+    });
+    expect(revoked.statusCode).toBe(401);
+    const tooMany = await app.inject({
+      method: "POST",
+      url: `/api/v1/ai-player-host/players/${digger.id}/block-changes`,
+      headers: { authorization: `Bearer ${journalHost.token}` },
+      payload: { changes: Array.from({ length: 51 }, (_, i) => change(i)) },
+    });
+    expect(tooMany.statusCode).toBe(400);
+    for (let batch = 0; batch < 4; batch++)
+      await players.journalBlocks(host, digger.id, {
+        changes: Array.from({ length: 50 }, (_, i) =>
+          change(100 + batch * 50 + i),
+        ),
+      });
+
+    // The owner reads it newest first, 200 at a time; others are refused.
+    const page = await app.inject({
+      url: `/api/v1/ai-players/${digger.id}/block-changes`,
+      headers: cookie(admin.token),
+    });
+    expect(page.statusCode).toBe(200);
+    const newest = page.json();
+    expect(newest.changes).toHaveLength(200);
+    expect(newest.changes[0]).toMatchObject({
+      position: { x: 299, y: 64, z: -3 },
+      action: "dig",
+      before: "oak_log",
+      after: "air",
+      task: "Collect oak logs",
+    });
+    expect(newest.next_before).toBe(newest.changes[199].seq);
+    const older = await players.blockJournal(
+      admin.token,
+      org,
+      digger.id,
+      newest.next_before,
+    );
+    expect(older.next_before).toBeNull();
+    expect(older.changes.map((c) => c.position.x).slice(-2)).toEqual([1, 0]);
+    expect(older.changes.at(-2)).toMatchObject({
+      action: "place",
+      before: "air",
+      after: "cobblestone",
+      task: "Build a wall",
+    });
+    expect(newest.changes.length + older.changes.length).toBe(252);
+    for (const who of [viewer, child])
+      await expect(
+        players.blockJournal(who.token, org, digger.id),
+      ).rejects.toMatchObject({ status: 403 });
+    const viewerHttp = await app.inject({
+      url: `/api/v1/ai-players/${digger.id}/block-changes`,
+      headers: cookie(viewer.token),
+    });
+    expect(viewerHttp.statusCode).toBe(403);
+
+    // The runtime role can add and read, never edit or prune; other tenants see nothing.
+    for (const sql of [
+      "update ai_player_block_changes set after_block='stone'",
+      "delete from ai_player_block_changes",
+    ])
+      await expect(tx(runtime, (c) => c.query(sql))).rejects.toMatchObject({
+        code: "42501",
+      });
+    const elsewhere = await runtime.connect();
+    try {
+      await elsewhere.query("begin");
+      await elsewhere.query(
+        "select set_config('app.organization_id',$1,true)",
+        [randomUUID()],
+      );
+      const seen = await elsewhere.query(
+        "select count(*)::int as n from ai_player_block_changes",
+      );
+      expect(seen.rows[0].n).toBe(0);
+    } finally {
+      await elsewhere.query("rollback");
+      elsewhere.release();
+    }
+
+    // Removing the player removes its journal with it (adult action, audited).
+    await players.remove(admin.token, org, digger.id);
+    const left = await tx(runtime, (c) =>
+      c.query<{ n: number }>(
+        "select count(*)::int as n from ai_player_block_changes where player_id=$1",
+        [digger.id],
+      ),
+    );
+    expect(left.rows[0]?.n).toBe(0);
+    await players.revokeHost(admin.token, org, journalHost.id);
+  });
+
   it("revoking a host stops and unassigns its players", async () => {
     const hosts = await players.listHosts(admin.token, org);
     const active = hosts.hosts.find((h) => !h.revoked);

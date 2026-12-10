@@ -2,6 +2,8 @@ import type { AiPlayers } from "@craftlayer/ai-players";
 import { AuthError } from "@craftlayer/auth";
 import {
   aiPlayerAssignments,
+  aiPlayerBlockChanges,
+  aiPlayerBlockJournal,
   aiPlayerHostCreated,
   aiPlayerHostList,
   aiPlayerInput,
@@ -44,6 +46,8 @@ export type AiPlayerApi = Pick<
   | "instruct"
   | "transcript"
   | "spendHistory"
+  | "blockJournal"
+  | "journalBlocks"
   | "memories"
   | "addMemory"
   | "forgetMemory"
@@ -193,6 +197,25 @@ export async function registerAiPlayers(
       },
     },
     (r) => players.spendHistory(token(r), org(r), r.params.id, r.query.days),
+  );
+  api.get(
+    "/api/v1/ai-players/:id/block-changes",
+    {
+      schema: {
+        params: id,
+        querystring: z.strictObject({
+          before: z.coerce.number().int().positive().optional(),
+        }),
+        response: ok(aiPlayerBlockJournal),
+      },
+    },
+    (r) =>
+      players.blockJournal(
+        token(r),
+        org(r),
+        r.params.id,
+        r.query.before ?? null,
+      ),
   );
   api.get(
     "/api/v1/ai-players/:id/memories",
@@ -366,6 +389,18 @@ export async function registerAiPlayers(
             r.body.body,
           ),
         ),
+  );
+  api.post(
+    "/api/v1/ai-player-host/players/:id/block-changes",
+    {
+      bodyLimit: 65536,
+      schema: {
+        params: player,
+        body: aiPlayerBlockChanges,
+        response: ok(z.strictObject({ stored: z.number().int().min(0) })),
+      },
+    },
+    async (r) => players.journalBlocks(await host(r), r.params.id, r.body),
   );
   api.get(
     "/api/v1/ai-player-host/players/:id/memories",

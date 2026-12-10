@@ -50,9 +50,11 @@ The single correction is the server's spawn teleport. Before the hitbox fix, the
 | `POST /ai-players/:id/instructions` | Send an instruction (dashboard); MCP instructions arrive the same way |
 | `GET /ai-players/:id/transcript?after=` | Newest 200 messages after a sequence number |
 | `GET, POST /ai-players/:id/memories`, `DELETE …/memories/:memory` | Read, add or forget memories |
+| `GET /ai-players/:id/block-changes?before=` | Blocks the player changed, newest first, 200 per page; pass `next_before` for older ones ([ADR 0056](../architecture/decisions/0056-ai-player-block-journal.md)) |
 | `GET, POST /ai-player-hosts`, `POST /ai-player-hosts/:id/revoke` | Worker hosts; the token is shown once on create |
 | `GET /ai-player-host/assignments` | Host: its players, their tasks and whether each should run |
 | `POST /ai-player-host/players/:id/status`, `/pending`, `/messages`, `/owner-chat`, `/think`; `GET, POST …/memories` | Host: report, take instructions, post replies, record owner chat, ask for a model call, read and add memories |
+| `POST /ai-player-host/players/:id/block-changes` | Host: journal 1–50 block changes; a repeated change id is stored once (ADR 0056) |
 
 Money is integer micro-USD: $1.00 is `"1000000"`. The owner decided on $1 a day and $10 in total to start (`"1000000"` and `"10000000"`). Each model call reserves its worst case first. The player is charged the observed tokens at the snapshot price, while the provider ledger books the worst case for the hourly limits, so give hourly budgets headroom.
 
