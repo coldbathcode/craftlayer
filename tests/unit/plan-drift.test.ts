@@ -356,6 +356,106 @@ describe("plan drift check", () => {
     }
   });
 
+  describe("fails closed on renamed table headers", () => {
+    // Each rename used to make the check skip the table without an error, so
+    // a stale task state in it would have gone unreported.
+    const cases: [string, Path, string, string, string][] = [
+      [
+        "a backlog State column renamed to Status",
+        "docs/delivery/backlog.md",
+        "| Task | Work item | Dependency | Size | State |",
+        "| Task | Work item | Dependency | Size | Status |",
+        'docs/delivery/backlog.md:5: task table header "task | work item | dependency | size | status"',
+      ],
+      [
+        "a backlog Task column renamed to ID",
+        "docs/delivery/backlog.md",
+        "| Task | Work item | Dependency | Size | State |",
+        "| ID | Work item | Dependency | Size | State |",
+        "docs/delivery/backlog.md:5: task table header",
+      ],
+      [
+        "a track State column renamed",
+        "docs/delivery/minecraft-track.md",
+        "| Task | Work item | Dependency | State |",
+        "| Task | Work item | Dependency | Progress |",
+        "docs/delivery/minecraft-track.md:5: task table header",
+      ],
+      [
+        "a plan Maps to column renamed",
+        "docs/plan/G-ai-player.md",
+        "| Step | What | Depends on | Maps to |",
+        "| Step | What | Depends on | Tasks |",
+        'docs/plan/G-ai-player.md:1: step table header "step | what | depends on | tasks"',
+      ],
+      [
+        "a plan Step column renamed",
+        "docs/plan/G-ai-player.md",
+        "| Step | What | Depends on | Maps to |",
+        "| ID | What | Depends on | Maps to |",
+        "docs/plan/G-ai-player.md:1: step table header",
+      ],
+      [
+        "a board Steps State column renamed",
+        "docs/plan/STATUS.md",
+        "| Step | What | Depends on | State | Evidence / note |",
+        "| Step | What | Depends on | Status | Evidence / note |",
+        'docs/plan/STATUS.md:18: step table header "step | what | depends on | status | evidence / note"',
+      ],
+      [
+        "a board Milestone column renamed",
+        "docs/plan/STATUS.md",
+        "| Milestone | State | Next step |",
+        "| Phase | State | Next step |",
+        "docs/plan/STATUS.md:9: milestone table header",
+      ],
+    ];
+    for (const [name, path, from, to, message] of cases) {
+      it(`reports ${name}`, () => {
+        const files = consistentFiles();
+        replace(files, path, from, to);
+        expectFailure(files, message);
+      });
+    }
+
+    // Plan tables may label steps with ranges; detection must accept the same
+    // step references the mapping reader does.
+    const rangeLabels = (files: Files) => {
+      replace(files, "docs/plan/G-ai-player.md", "| **G1** |", "| **G1–G1** |");
+      replace(files, "docs/plan/G-ai-player.md", "| **G2** |", "| G2 to G2 |");
+    };
+
+    it("maps a plan table that labels steps with ranges", () => {
+      const files = consistentFiles();
+      rangeLabels(files);
+      replace(
+        files,
+        "docs/delivery/backlog.md",
+        "| L | Carried by G1 |",
+        "| L | Not started |",
+      );
+      expectFailure(
+        files,
+        'CL-04-01 is "Not started" but status board G1 is "Built" (docs/plan/G-ai-player.md)',
+      );
+    });
+
+    it("reports a renamed Maps to column on a range-labelled plan table", () => {
+      const files = consistentFiles();
+      rangeLabels(files);
+      replace(
+        files,
+        "docs/plan/G-ai-player.md",
+        "| Step | What | Depends on | Maps to |",
+        "| Step | What | Depends on | Tasks |",
+      );
+      expectFailure(
+        files,
+        'docs/plan/G-ai-player.md:1: step table header "step | what | depends on | tasks"',
+      );
+    });
+  });
+
   describe("authorization statements", () => {
     it("rejects authorization restated outside the status board", () => {
       for (const [path, sentence] of [
@@ -367,6 +467,14 @@ describe("plan drift check", () => {
           "README.md",
           "Chapter 05 is not authorized, but Chapter 04 is authorized.",
         ],
+        ["README.md", "Chapter 04 has been authorized."],
+        ["docs/README.md", "F2 and F3 have now been authorised."],
+        [
+          "docs/delivery/minecraft-track.md",
+          "CL-04-02 has already been authorized.",
+        ],
+        ["docs/delivery/roadmap.md", "Milestone G became authorized today."],
+        ["docs/README.md", "Chapter 04 is currently authorized."],
       ] as const) {
         const files = consistentFiles();
         files[path] += `\n${sentence}\n`;
@@ -382,6 +490,10 @@ describe("plan drift check", () => {
         "Chapter 05 is not authorized.",
         "Chapters 06–11 are not yet authorized.",
         "Cloud work is never authorized in this repository.",
+        "Chapter 06 has not been authorized.",
+        "Chapter 07 has not yet been authorized.",
+        "The dashboard has a list of authorized users.",
+        "Adults have authorized access to backups.",
         "",
       ].join("\n");
       const result = run(files);

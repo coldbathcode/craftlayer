@@ -10,8 +10,9 @@
 // carries it: through the master plan's relationship table or a step-to-task
 // column ("Maps to") in docs/plan/*.md.
 //
-// The check fails closed: a required table that is missing, or a row in it
-// that cannot be read, is an error rather than silently skipped.
+// The check fails closed: a required table that is missing, a row in it that
+// cannot be read, or a table whose rows are tasks or plan steps but whose
+// header was renamed, is an error rather than silently skipped.
 //
 // Usage: node scripts/check-plan-drift.mjs [repository root]
 // scripts/check-docs.py runs it on every `pnpm docs:check`. No dependencies.
@@ -40,11 +41,15 @@ const NO_RESTATEMENT_FILES = POINTER_FILES.filter(
   (path) => path !== DELIVERY_STATUS,
 );
 const BOARD_SECTION = "## Authorization and next step";
-// A present-tense grant ("is now authorized", "next authorized task").
+// A present-tense or present-perfect grant ("is now authorized", "has been
+// authorized", "next authorized task").
 // Negated restrictions ("is not authorized", "are not yet authorized") are
 // allowed: stating a gate clearly is not a restatement of authorization.
 const RESTATEMENTS = [
-  /\b(?:is|are|remains?|still|now|already)\s+((?:[\w-]+\s+){0,2})authori[sz]ed\b/gi,
+  /\b(?:is|are|remains?|still|now|already|currently|becomes?|became)\s+((?:[\w-]+\s+){0,2})authori[sz]ed\b/gi,
+  // Present perfect needs "been", so "has a list of authorized users" is not
+  // a grant.
+  /\b(?:has|have)\s+((?:[\w-]+\s+){0,2}been\s+(?:[\w-]+\s+)?)authori[sz]ed\b/gi,
   /\bnext\s+()authori[sz]ed\b/gi,
 ];
 const NEGATION = /\b(?:not|never|no)\b/i;
@@ -118,6 +123,15 @@ function tables(content) {
 
 const column = (table, name) => table.header.indexOf(name);
 
+const STEP_LABEL = /^([A-Z]\d+)$/;
+// Any step reference a mapping table may use: "D", "G1", "A2–A3", "G1 to G4".
+const STEP_REFERENCE =
+  /^([A-Z])(?:(\d+)(?:\s*(?:–|—|-|to)\s*([A-Z])?(\d+))?)?$/;
+const MILESTONE_LABEL = /^\[?([A-Z])\s*(?:—|–|-|\]|$)/;
+const firstCells = (table) =>
+  table.rows.map(({ cells }) => plain(cells[0] ?? ""));
+const describeHeader = (table) => table.header.join(" | ");
+
 // Task IDs in a cell, expanding "CL-04-01 to CL-04-07" style ranges.
 function taskIds(text) {
   const ids = new Set();
@@ -184,13 +198,28 @@ function boardStates(content, errors) {
         : column(table, "milestone") === 0
           ? "milestone"
           : null;
-    if (!kind || state < 0) continue;
+    if (!kind || state < 0) {
+      // Rows that read as steps or milestones under a renamed header would
+      // otherwise drop out of the check without notice.
+      const labels = firstCells(table);
+      const looksLike = labels.some((label) => STEP_LABEL.test(label))
+        ? "step"
+        : labels.some((label) => MILESTONE_LABEL.test(label))
+          ? "milestone"
+          : null;
+      if (kind || looksLike) {
+        errors.push(
+          `${BOARD}:${table.line}: ${kind ?? looksLike} table header "${describeHeader(table)}" must start with "${kind ?? looksLike}" and have a "State" column`,
+        );
+      }
+      continue;
+    }
     for (const { line, cells } of table.rows) {
       const label = plain(cells[0] ?? "");
       const id =
         kind === "step"
-          ? /^([A-Z]\d+)$/.exec(label)?.[1]
-          : /^\[?([A-Z])\s*(?:—|–|-|\]|$)/.exec(label)?.[1];
+          ? STEP_LABEL.exec(label)?.[1]
+          : MILESTONE_LABEL.exec(label)?.[1];
       const value = plain(cells[state] ?? "");
       if (!id || !BOARD_STATES.has(value)) {
         errors.push(
@@ -211,15 +240,13 @@ function boardStates(content, errors) {
 // Board states a step reference covers: "G1", "A2–A3" or milestone "D".
 function referencedStates(reference, board) {
   const label = plain(reference);
-  const milestone = /^([A-Z])$/.exec(label);
-  if (milestone) {
-    const state = board.milestones.get(milestone[1]);
+  const range = STEP_REFERENCE.exec(label);
+  if (!range) return null;
+  if (!range[2]) {
+    const state = board.milestones.get(range[1]);
     return state ? [[label, state]] : null;
   }
-  const range = /^([A-Z])(\d+)(?:\s*(?:–|—|-|to)\s*([A-Z])?(\d+))?$/.exec(
-    label,
-  );
-  if (!range || (range[3] && range[3] !== range[1])) return null;
+  if (range[3] && range[3] !== range[1]) return null;
   const states = [];
   for (
     let number = Number(range[2]);
@@ -287,6 +314,14 @@ function progressedTasks(root, errors) {
       const tasks = column(table, "maps to");
       if (column(table, "step") === 0 && tasks > 0) {
         mapping(relative, table, 0, tasks);
+      } else if (
+        firstCells(table).some((label) => STEP_REFERENCE.test(label)) &&
+        table.rows.some(({ cells }) => taskIds(cells.slice(1).join(" ")).length)
+      ) {
+        // A step table that names tasks under a renamed header.
+        errors.push(
+          `${relative}:${table.line}: step table header "${describeHeader(table)}" must start with "Step" and have a "Maps to" column`,
+        );
       }
     }
   }
@@ -299,6 +334,12 @@ function taskStates(relative, content, errors) {
   for (const table of tables(content)) {
     const state = table.header.length - 1;
     if (column(table, "task") !== 0 || table.header[state] !== "state") {
+      // A table listing tasks under a renamed header would otherwise be skipped.
+      if (firstCells(table).some((label) => TASK_CELL.test(label))) {
+        errors.push(
+          `${relative}:${table.line}: task table header "${describeHeader(table)}" must start with "Task" and end with "State"`,
+        );
+      }
       continue;
     }
     for (const { line, cells } of table.rows) {
