@@ -48,10 +48,6 @@ describe("player controller block journal on stop", () => {
     const outage = new Promise<void>((resolve) => {
       release = resolve;
     });
-    let sendStarted = () => {};
-    const sending = new Promise<void>((resolve) => {
-      sendStarted = resolve;
-    });
     const api = {
       assignments: async () => ({ players: [], poll_after_ms: 2000 }),
       report: async () => {},
@@ -62,7 +58,6 @@ describe("player controller block journal on stop", () => {
         throw new Error("no model in this test");
       },
       blockChanges: async () => {
-        sendStarted();
         // CraftLayer is unreachable: the request hangs until the test lets it through.
         await outage;
       },
@@ -82,8 +77,16 @@ describe("player controller block journal on stop", () => {
       // Loaded on start and the file removed.
       await expect(stat(file)).rejects.toThrow();
 
-      const stopping = controller.stop("test");
-      await sending;
+      let stopped = false;
+      const stopping = controller.stop("test").then(() => {
+        stopped = true;
+      });
+      // stop() writes the file before its final flush, which hangs on the network.
+      for (let i = 0; i < 500; i++) {
+        if (await stat(file).catch(() => null)) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(stopped).toBe(false);
       // The final flush is stuck on the network, as during an outage: the
       // changes are already on disk, so a SIGKILL now would lose nothing.
       const saved = JSON.parse(await readFile(file, "utf8")) as BlockChange[];
