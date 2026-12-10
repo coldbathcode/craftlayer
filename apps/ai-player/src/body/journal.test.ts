@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import type { BlockChange } from "../api/client.js";
+import {
+  BlockJournal,
+  JOURNAL_BATCH,
+  JOURNAL_BUFFER,
+  type JournalBot,
+} from "./journal.js";
+
+type Point = { x: number; y: number; z: number };
+const key = (p: Point) =>
+  `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
+
+/** A stand-in world: dig turns a block to air, place puts the held block. */
+function fakeBot(options: { refuse?: boolean; unchanged?: boolean } = {}) {
+  const world = new Map<string, string>();
+  const calls: string[] = [];
+  const bot: JournalBot & { held: string } = {
+    held: "cobblestone",
+    game: { dimension: "minecraft:overworld" },
+    blockAt: (p) => {
+      const name = world.get(key(p));
+      return name ? { name } : { name: "air" };
+    },
+    async dig(block, ...rest) {
+      calls.push(`dig:${rest.length}`);
+      if (options.refuse) throw new Error("Digging aborted");
+      if (!options.unchanged) world.set(key(block.position), "air");
+    },
+    async placeBlock(reference, face) {
+      calls.push("place");
+      if (options.refuse) throw new Error("Server refused to place");
+      const p = {
+        x: reference.position.x + face.x,
+        y: reference.position.y + face.y,
+        z: reference.position.z + face.z,
+      };
+      if (!options.unchanged) world.set(key(p), bot.held);
+    },
+  };
+  return { bot, world, calls };
+}
+
+const at = new Date("2026-12-10T08:00:00.000Z");
+
+describe("block journal (decision 11)", () => {
+  it("records a dig with where, before, after and the task, and still digs", async () => {
+    const { bot, world, calls } = fakeBot();
+    world.set("10,64,-3", "oak_log");
+    const journal = new BlockJournal({
+      task: () => "Collect 3 oak logs",
+      now: () => at,
+    });
+    journal.install(bot);
+    await bot.dig(
+      { position: { x: 10.2, y: 64, z: -2.5 }, name: "oak_log" },
+      true as never,
+    );
+    expect(calls).toEqual(["dig:1"]);
+    const sent: BlockChange[][] = [];
+    await journal.flush(async (c) => {
+      sent.push(c);
+    });
+    expect(sent).toHaveLength(1);
+    const [change] = sent[0] ?? [];
+    expect(change).toMatchObject({
+      action: "dig",
+      position: { x: 10, y: 64, z: -3 },
+      dimension: "minecraft:overworld",
+      before: "oak_log",
+      after: "air",
+      task: "Collect 3 oak logs",
+      at: at.toISOString(),
+    });
+    expect(change?.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(journal.size).toBe(0);
+  });
+
+  it("records a place at the block across the face, including what was replaced", async () => {
+    const { bot, world } = fakeBot();
+    world.set("0,65,0", "short_grass");
+    const journal = new BlockJournal({ task: () => "Build a wall" });
+    journal.install(bot);
+    await bot.placeBlock(
+      { position: { x: 0, y: 64, z: 0 } },
+      { x: 0, y: 1, z: 0 },
+    );
+    const sent: BlockChange[] = [];
+    await journal.flush(async (c) => {
+      sent.push(...c);
+    });
+    expect(sent).toEqual([
+      expect.objectContaining({
+        action: "place",
+        position: { x: 0, y: 65, z: 0 },
+        before: "short_grass",
+        after: "cobblestone",
+      }),
+    ]);
+  });
+
+  it("records nothing when the call fails or the block did not change", async () => {
+    for (const options of [{ refuse: true }, { unchanged: true }]) {
+      const { bot, world } = fakeBot(options);
+      world.set("1,1,1", "stone");
+      const journal = new BlockJournal({ task: () => "Mine" });
+      journal.install(bot);
+      await bot
+        .dig({ position: { x: 1, y: 1, z: 1 }, name: "stone" })
+        .catch(() => {});
+      await bot
+        .placeBlock({ position: { x: 5, y: 5, z: 5 } }, { x: 1, y: 0, z: 0 })
+        .catch(() => {});
+      expect(journal.size).toBe(0);
+    }
+  });
+
+  it("keeps a failed batch and sends it again, in order, without losing new changes", async () => {
+    const { bot, world } = fakeBot();
+    const journal = new BlockJournal({ task: () => "Dig a tunnel" });
+    journal.install(bot);
+    for (let i = 0; i < JOURNAL_BATCH + 5; i++) {
+      world.set(`${i},10,0`, "stone");
+      await bot.dig({ position: { x: i, y: 10, z: 0 }, name: "stone" });
+    }
+    await expect(
+      journal.flush(async () => {
+        throw new Error("CraftLayer unreachable");
+      }),
+    ).rejects.toThrow("unreachable");
+    expect(journal.size).toBe(JOURNAL_BATCH + 5);
+
+    const batches: BlockChange[][] = [];
+    await journal.flush(async (c) => {
+      batches.push(c);
+      if (batches.length === 1) {
+        // A change made while a batch is in flight is kept for the next one.
+        world.set("99,10,0", "stone");
+        await bot.dig({ position: { x: 99, y: 10, z: 0 }, name: "stone" });
+      }
+    });
+    expect(batches.map((b) => b.length)).toEqual([JOURNAL_BATCH, 6]);
+    expect(batches.flat().map((c) => c.position.x)).toEqual([
+      ...Array.from({ length: JOURNAL_BATCH + 5 }, (_, i) => i),
+      99,
+    ]);
+    expect(journal.size).toBe(0);
+  });
+
+  it("bounds the buffer and counts what it had to drop", async () => {
+    const { bot, world } = fakeBot();
+    const journal = new BlockJournal({ task: () => "Clear an area" });
+    journal.install(bot);
+    for (let i = 0; i < JOURNAL_BUFFER + 3; i++) {
+      world.set(`${i},0,0`, "dirt");
+      await bot.dig({ position: { x: i, y: 0, z: 0 }, name: "dirt" });
+    }
+    expect(journal.size).toBe(JOURNAL_BUFFER);
+    expect(journal.dropped).toBe(3);
+    const first: BlockChange[] = [];
+    await journal.flush(async (c) => {
+      if (!first.length) first.push(...c);
+    });
+    expect(first[0]?.position.x).toBe(3);
+  });
+});

@@ -8,6 +8,7 @@ import type {
   PlayerState,
 } from "./api/client.js";
 import { MinecraftBody } from "./body/body.js";
+import { BlockJournal, type JournalBot } from "./body/journal.js";
 import { Brain } from "./brain/brain.js";
 import { addressedText, isOwner, safeChat } from "./brain/chat.js";
 import { eatBest, nearestHostile, skillsByName } from "./skills/skills.js";
@@ -43,10 +44,16 @@ export class PlayerController {
   #timers: NodeJS.Timeout[] = [];
   #reflexBusy = false;
   #lastHurt = 0;
+  /** Decision 11: every block this player changes, until CraftLayer has it. */
+  readonly #journal: BlockJournal;
+  #journalDropped = 0;
   constructor(player: Assignment, options: ControllerOptions) {
     this.#player = player;
     this.#options = options;
     this.#brain = this.#newBrain();
+    this.#journal = new BlockJournal({
+      task: () => this.#brain.goal ?? this.#brain.activity,
+    });
   }
   get id() {
     return this.#player.id;
@@ -240,6 +247,7 @@ export class PlayerController {
       client,
       spawnTimeoutMs: p.mc_auth === "microsoft" ? 15 * 60_000 : 60_000,
     });
+    this.#journal.install(body.bot as unknown as JournalBot);
     body.on(
       "chat",
       (username, message) => void this.#chat(username, message, false),
@@ -366,6 +374,21 @@ export class PlayerController {
       .catch(() => {});
   }
   async #flush() {
+    await this.#journal
+      .flush((changes) =>
+        this.#options.api.blockChanges(this.#player.id, changes),
+      )
+      .catch((error) => {
+        this.#options.log(
+          `player ${this.#player.id}: block journal not sent yet (${this.#journal.size} waiting): ${String(error)}`,
+        );
+      });
+    if (this.#journal.dropped > this.#journalDropped) {
+      this.#brain.note(
+        `${this.#journal.dropped - this.#journalDropped} block changes could not be kept for the journal because CraftLayer was unreachable for too long.`,
+      );
+      this.#journalDropped = this.#journal.dropped;
+    }
     const messages = this.#brain.drain();
     if (!messages.length) return;
     await this.#options.api.post(this.#player.id, messages).catch((error) => {
