@@ -19,7 +19,8 @@ const task = z.object({
   enabled: z.boolean(),
 });
 export const assignmentSchema = z.object({
-  id: z.string(),
+  /** A UUID; it also names the player's files in the state directory. */
+  id: z.uuid(),
   name: z.string(),
   persona: z.string(),
   rules: z.string(),

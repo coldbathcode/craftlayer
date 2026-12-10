@@ -1,10 +1,21 @@
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { BlockChange } from "../api/client.js";
+import { type BlockChange, Refused } from "../api/client.js";
 import {
   BlockJournal,
   JOURNAL_BATCH,
   JOURNAL_BUFFER,
   type JournalBot,
+  permanentRefusal,
 } from "./journal.js";
 
 type Point = { x: number; y: number; z: number };
@@ -183,5 +194,184 @@ describe("block journal (decision 11)", () => {
       if (!first.length) first.push(...c);
     });
     expect(first[0]?.position.x).toBe(3);
+  });
+
+  it("sets aside a batch CraftLayer refuses for good and sends the rest", async () => {
+    const { bot, world } = fakeBot();
+    const journal = new BlockJournal({ task: () => "Dig a tunnel" });
+    journal.install(bot);
+    for (let i = 0; i < JOURNAL_BATCH + 2; i++) {
+      world.set(`${i},10,0`, "stone");
+      await bot.dig({ position: { x: i, y: 10, z: 0 }, name: "stone" });
+    }
+    const batches: BlockChange[][] = [];
+    await journal.flush(async (c) => {
+      batches.push(c);
+      if (batches.length === 1)
+        throw new Refused(400, "VALIDATION_FAILED", "Invalid request.");
+    });
+    // The refused batch did not stall the queue: the next one was sent in the same flush.
+    expect(batches.map((b) => b.length)).toEqual([JOURNAL_BATCH, 2]);
+    expect(journal.size).toBe(0);
+    expect(journal.refused).toBe(JOURNAL_BATCH);
+    expect(journal.lastRefusal).toBe("VALIDATION_FAILED: Invalid request.");
+  });
+
+  it("keeps a batch on errors that may pass: network, auth, rate limit and server errors", async () => {
+    expect(permanentRefusal(new Refused(404, "NOT_FOUND", "Gone"))).toBe(
+      "NOT_FOUND: Gone",
+    );
+    for (const error of [
+      new Error("fetch failed"),
+      new Refused(401, "UNAUTHENTICATED", "Token revoked"),
+      new Refused(429, "RATE_LIMITED", "Slow down"),
+      new Refused(503, "UNAVAILABLE", "Try later"),
+    ]) {
+      expect(permanentRefusal(error)).toBeNull();
+      const { bot, world } = fakeBot();
+      world.set("1,1,1", "stone");
+      const journal = new BlockJournal({ task: () => "Mine" });
+      journal.install(bot);
+      await bot.dig({ position: { x: 1, y: 1, z: 1 }, name: "stone" });
+      await expect(
+        journal.flush(async () => {
+          throw error;
+        }),
+      ).rejects.toBe(error);
+      expect(journal.size).toBe(1);
+      expect(journal.refused).toBe(0);
+    }
+  });
+
+  it("a flush during another flush waits for it and sends changes made meanwhile", async () => {
+    const { bot, world } = fakeBot();
+    const journal = new BlockJournal({ task: () => "Mine" });
+    journal.install(bot);
+    world.set("1,1,1", "stone");
+    await bot.dig({ position: { x: 1, y: 1, z: 1 }, name: "stone" });
+    let release = () => {};
+    const sent: number[] = [];
+    let calls = 0;
+    const first = journal.flush(async (c) => {
+      if (++calls > 1) throw new Error("CraftLayer unreachable");
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      sent.push(...c.map((x) => x.position.x));
+    });
+    // The think loop is mid-flush when the player stops; a change lands after the batch was taken.
+    world.set("2,1,1", "stone");
+    await bot.dig({ position: { x: 2, y: 1, z: 1 }, name: "stone" });
+    let finished = false;
+    const final = journal
+      .flush(async (c) => {
+        sent.push(...c.map((x) => x.position.x));
+      })
+      .then(() => {
+        finished = true;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Before the fix the final flush returned at once, and stop() saved or discarded too early.
+    expect(finished).toBe(false);
+    release();
+    await expect(first).rejects.toThrow("unreachable");
+    await final;
+    expect(sent).toEqual([1, 2]);
+    expect(journal.size).toBe(0);
+  });
+
+  it("saves what is still waiting on stop and restores it, oldest first, on the next start", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "journal-"));
+    const file = join(dir, "block-journal", "player.json");
+    try {
+      const { bot, world } = fakeBot();
+      const journal = new BlockJournal({ task: () => "Build" });
+      journal.install(bot);
+      for (const x of [1, 2]) {
+        world.set(`${x},1,1`, "stone");
+        await bot.dig({ position: { x, y: 1, z: 1 }, name: "stone" });
+      }
+      await journal
+        .flush(async () => {
+          throw new Error("CraftLayer unreachable");
+        })
+        .catch(() => {});
+      await journal.save(file);
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+
+      // A new worker run: one change is made before the saved ones are loaded.
+      const next = fakeBot();
+      const restarted = new BlockJournal({ task: () => "Build" });
+      restarted.install(next.bot);
+      next.world.set("3,1,1", "stone");
+      await next.bot.dig({ position: { x: 3, y: 1, z: 1 }, name: "stone" });
+      expect(await restarted.load(file)).toBe(2);
+      await expect(stat(file)).rejects.toThrow();
+      const sent: BlockChange[] = [];
+      await restarted.flush(async (c) => {
+        sent.push(...c);
+      });
+      expect(sent.map((c) => c.position.x)).toEqual([1, 2, 3]);
+
+      // Nothing waiting: save leaves no file; a damaged file restores nothing.
+      await restarted.save(file);
+      await expect(stat(file)).rejects.toThrow();
+      await writeFile(file, "{not json");
+      expect(await restarted.load(file)).toBe(0);
+      expect(await new BlockJournal({ task: () => "" }).load(file)).toBe(0);
+      await expect(readFile(file)).rejects.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("overlapping flushes during an outage share one follow-up attempt", async () => {
+    const { bot, world } = fakeBot();
+    const journal = new BlockJournal({ task: () => "Mine" });
+    journal.install(bot);
+    world.set("1,1,1", "stone");
+    await bot.dig({ position: { x: 1, y: 1, z: 1 }, name: "stone" });
+    let attempts = 0;
+    let fail = (_: Error) => {};
+    const send = async () => {
+      attempts++;
+      if (attempts === 1)
+        await new Promise<void>((_, reject) => {
+          fail = reject;
+        });
+      else throw new Error("CraftLayer unreachable");
+    };
+    const first = journal.flush(send);
+    // The pending poll (every 2 s) and the think loop keep asking while a request times out.
+    const callers = Array.from({ length: 20 }, () => journal.flush(send));
+    fail(new Error("timed out"));
+    const results = await Promise.allSettled([first, ...callers]);
+    // One running attempt and one shared follow-up, not one per caller.
+    expect(attempts).toBe(2);
+    expect(results.every((r) => r.status === "rejected")).toBe(true);
+    expect(journal.size).toBe(1);
+    // A later flush starts afresh.
+    await journal.flush(async () => {});
+    expect(journal.size).toBe(0);
+  });
+
+  it("writes the saved file atomically and counts only changes it added on load", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "journal-"));
+    const file = join(dir, "player.json");
+    try {
+      const { bot, world } = fakeBot();
+      const journal = new BlockJournal({ task: () => "Build" });
+      journal.install(bot);
+      world.set("1,1,1", "stone");
+      await bot.dig({ position: { x: 1, y: 1, z: 1 }, name: "stone" });
+      await journal.save(file);
+      // No temporary file is left beside it.
+      expect(await readdir(dir)).toEqual(["player.json"]);
+      // The same change is still waiting here, so loading adds nothing.
+      expect(await journal.load(file)).toBe(0);
+      expect(journal.size).toBe(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
