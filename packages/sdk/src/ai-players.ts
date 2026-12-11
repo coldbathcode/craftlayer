@@ -3,6 +3,7 @@ import {
   type AiPlayerMemoryInput,
   type AiPlayerTaskInput,
   type AiPlayerUpdate,
+  aiPlayerBlockJournal,
   aiPlayerHostCreated,
   aiPlayerHostList,
   aiPlayerList,
@@ -85,6 +86,13 @@ export function aiPlayerClient(
       identityRequest(
         player(id, `spend-history?days=${days}`),
         aiPlayerSpendHistory,
+        context,
+      ),
+    /** Decision 11: blocks the player changed, newest first; pass `next_before` for older ones. */
+    blockJournal: (id: string, before?: number) =>
+      identityRequest(
+        player(id, `block-changes${before ? `?before=${before}` : ""}`),
+        aiPlayerBlockJournal,
         context,
       ),
     memories: (id: string) =>

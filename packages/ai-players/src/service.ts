@@ -7,6 +7,8 @@ import {
   type AiPlayerTaskInput,
   type AiPlayerUpdate,
   aiPlayerAssignments,
+  aiPlayerBlockChanges,
+  aiPlayerBlockJournal,
   aiPlayerHostCreated,
   aiPlayerHostList,
   aiPlayerInput,
@@ -757,6 +759,56 @@ export class AiPlayers {
       });
     });
   }
+  /**
+   * Decision 11: the blocks the player changed, newest first, 200 at a time.
+   * `before` is the `next_before` of the previous page.
+   */
+  async blockJournal(
+    token: string,
+    org: string,
+    id: string,
+    before: number | null = null,
+  ) {
+    const cursor = z.number().int().positive().nullable().parse(before);
+    return this.#manage(token, org, id, async (c) => {
+      const rows = (
+        await c.query<{
+          seq: string;
+          id: string;
+          action: string;
+          x: number;
+          y: number;
+          z: number;
+          dimension: string;
+          before_block: string;
+          after_block: string;
+          task: string;
+          observed_at: Date;
+          recorded_at: Date;
+        }>(
+          "select seq,id,action,x,y,z,dimension,before_block,after_block,task,observed_at,recorded_at from ai_player_block_changes where organization_id=$1 and player_id=$2 and ($3::bigint is null or seq<$3) order by seq desc limit 201",
+          [org, id, cursor],
+        )
+      ).rows;
+      const page = rows.slice(0, 200);
+      return aiPlayerBlockJournal.parse({
+        changes: page.map((r) => ({
+          seq: Number(r.seq),
+          id: r.id,
+          action: r.action,
+          position: { x: r.x, y: r.y, z: r.z },
+          dimension: r.dimension,
+          before: r.before_block,
+          after: r.after_block,
+          task: r.task,
+          at: iso(r.observed_at),
+          recorded_at: iso(r.recorded_at),
+        })),
+        next_before:
+          rows.length > 200 ? Number(page[page.length - 1]?.seq) : null,
+      });
+    });
+  }
   async memories(token: string, org: string, id: string) {
     return this.#manage(token, org, id, (c) => this.#memoryList(c, org, id));
   }
@@ -1132,6 +1184,35 @@ export class AiPlayers {
         [host.org, id, new Date(this.#now())],
       );
       return { id };
+    });
+  }
+  /** Decision 11: the worker reports blocks the player changed. A repeated id is ignored. */
+  async journalBlocks(host: HostIdentity, playerId: string, input: unknown) {
+    const value = aiPlayerBlockChanges.parse(input);
+    return this.#tx(host.org, async (c) => {
+      await this.#hosted(c, host, playerId);
+      let stored = 0;
+      for (const change of value.changes) {
+        const added = await c.query(
+          "insert into ai_player_block_changes(id,organization_id,player_id,action,x,y,z,dimension,before_block,after_block,task,observed_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict(organization_id,id) do nothing",
+          [
+            change.id,
+            host.org,
+            playerId,
+            change.action,
+            change.position.x,
+            change.position.y,
+            change.position.z,
+            change.dimension,
+            change.before,
+            change.after,
+            change.task,
+            new Date(change.at),
+          ],
+        );
+        stored += added.rowCount ?? 0;
+      }
+      return { stored };
     });
   }
   async memoriesFor(host: HostIdentity, playerId: string) {
