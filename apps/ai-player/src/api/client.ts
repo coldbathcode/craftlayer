@@ -19,7 +19,8 @@ const task = z.object({
   enabled: z.boolean(),
 });
 export const assignmentSchema = z.object({
-  id: z.string(),
+  /** A UUID; it also names the player's files in the state directory. */
+  id: z.uuid(),
   name: z.string(),
   persona: z.string(),
   rules: z.string(),
@@ -117,6 +118,17 @@ export interface ThinkRequest {
     parameters: Record<string, unknown>;
   }>;
 }
+/** One block the AI player changed (decision 11). */
+export interface BlockChange {
+  id: string;
+  action: "dig" | "place";
+  position: { x: number; y: number; z: number };
+  dimension: string;
+  before: string;
+  after: string;
+  task: string;
+  at: string;
+}
 export type WorkerMessage = {
   direction: "reply" | "event" | "decision";
   channel: "game" | "player" | "system";
@@ -147,6 +159,7 @@ export interface HostApi {
   post(player: string, messages: WorkerMessage[]): Promise<void>;
   ownerChat(player: string, author: string, body: string): Promise<void>;
   think(player: string, request: ThinkRequest): Promise<Thought>;
+  blockChanges(player: string, changes: BlockChange[]): Promise<void>;
   memories(player: string): Promise<Memory[]>;
   remember(
     player: string,
@@ -237,6 +250,12 @@ export class HostClient implements HostApi {
     return thoughtSchema.parse(
       await this.#call("POST", `/players/${player}/think`, request, 70000),
     );
+  }
+  async blockChanges(player: string, changes: BlockChange[]) {
+    for (let i = 0; i < changes.length; i += 50)
+      await this.#call("POST", `/players/${player}/block-changes`, {
+        changes: changes.slice(i, i + 50),
+      });
   }
   async memories(player: string) {
     return z

@@ -8,6 +8,7 @@ import type {
   PlayerState,
 } from "./api/client.js";
 import { MinecraftBody } from "./body/body.js";
+import { BlockJournal, type JournalBot } from "./body/journal.js";
 import { Brain } from "./brain/brain.js";
 import { addressedText, isOwner, safeChat } from "./brain/chat.js";
 import { eatBest, nearestHostile, skillsByName } from "./skills/skills.js";
@@ -43,10 +44,17 @@ export class PlayerController {
   #timers: NodeJS.Timeout[] = [];
   #reflexBusy = false;
   #lastHurt = 0;
+  /** Decision 11: every block this player changes, until CraftLayer has it. */
+  readonly #journal: BlockJournal;
+  #journalDropped = 0;
+  #journalRefused = 0;
   constructor(player: Assignment, options: ControllerOptions) {
     this.#player = player;
     this.#options = options;
     this.#brain = this.#newBrain();
+    this.#journal = new BlockJournal({
+      task: () => this.#brain.goal ?? this.#brain.activity,
+    });
   }
   get id() {
     return this.#player.id;
@@ -106,9 +114,29 @@ export class PlayerController {
     if (line && this.#body?.connected) this.#body.say(line);
   }
 
+  /** Where changes still waiting when the player stops are kept for its next start. */
+  get #journalFile() {
+    return join(
+      this.#options.stateDir,
+      "block-journal",
+      `${this.#player.id}.json`,
+    );
+  }
+
   async start() {
     if (this.#running) return;
     this.#running = true;
+    try {
+      const restored = await this.#journal.load(this.#journalFile);
+      if (restored)
+        this.#options.log(
+          `player ${this.#player.id}: ${restored} block changes from the last run will be sent`,
+        );
+    } catch (error) {
+      this.#options.log(
+        `player ${this.#player.id}: saved block journal not read: ${String(error)}`,
+      );
+    }
     this.#timers.push(setInterval(() => void this.#report(), STATUS_MS));
     this.#timers.push(
       setInterval(() => void this.#pollInstructions(), PENDING_MS),
@@ -143,10 +171,24 @@ export class PlayerController {
     this.#body?.quit(reason);
     this.#body = null;
     this.#state = "stopped";
+    // Whatever CraftLayer has not taken yet goes to disk before the final flush,
+    // which can take two request timeouts during an outage: a host shutdown's
+    // grace period (15 s in Compose) may end with SIGKILL before it finishes.
+    await this.#saveJournal();
     await this.#flush();
+    // Saved again so a flush that worked removes the file, or keeps what is left.
+    await this.#saveJournal();
     await this.#options.api
       .report(this.#player.id, "stopped", this.#observation("Stopped"))
       .catch(() => {});
+  }
+
+  async #saveJournal() {
+    await this.#journal.save(this.#journalFile).catch((error) => {
+      this.#options.log(
+        `player ${this.#player.id}: ${this.#journal.size} block changes not saved: ${String(error)}`,
+      );
+    });
   }
 
   async #lifecycle() {
@@ -240,6 +282,7 @@ export class PlayerController {
       client,
       spawnTimeoutMs: p.mc_auth === "microsoft" ? 15 * 60_000 : 60_000,
     });
+    this.#journal.install(body.bot as unknown as JournalBot);
     body.on(
       "chat",
       (username, message) => void this.#chat(username, message, false),
@@ -366,6 +409,31 @@ export class PlayerController {
       .catch(() => {});
   }
   async #flush() {
+    await this.#journal
+      .flush((changes) =>
+        this.#options.api.blockChanges(this.#player.id, changes),
+      )
+      .catch((error) => {
+        this.#options.log(
+          `player ${this.#player.id}: block journal not sent yet (${this.#journal.size} waiting): ${String(error)}`,
+        );
+      });
+    if (this.#journal.dropped > this.#journalDropped) {
+      this.#brain.note(
+        `${this.#journal.dropped - this.#journalDropped} block changes could not be kept for the journal because CraftLayer was unreachable for too long.`,
+      );
+      this.#journalDropped = this.#journal.dropped;
+    }
+    if (this.#journal.refused > this.#journalRefused) {
+      const count = this.#journal.refused - this.#journalRefused;
+      this.#options.log(
+        `player ${this.#player.id}: CraftLayer refused ${count} block changes for good; set aside (${this.#journal.lastRefusal})`,
+      );
+      this.#brain.note(
+        `${count} block changes could not be kept for the journal because CraftLayer refused them.`,
+      );
+      this.#journalRefused = this.#journal.refused;
+    }
     const messages = this.#brain.drain();
     if (!messages.length) return;
     await this.#options.api.post(this.#player.id, messages).catch((error) => {

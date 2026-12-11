@@ -1,5 +1,6 @@
 "use client";
 import type {
+  AiPlayerBlockJournal,
   AiPlayerMemoryInput,
   AiPlayerTaskInput,
   AiPlayerView,
@@ -7,6 +8,12 @@ import type {
 } from "@craftlayer/contracts";
 import { ApiError, aiPlayerClient } from "@craftlayer/sdk";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  type BlockChangesView,
+  blockPlace,
+  describeBlockChange,
+  mergeBlockChanges,
+} from "./block-changes";
 import { ago, friendly } from "./lib";
 import { ModelServices } from "./model-services";
 import { Card, Confirm, StatusLine } from "./parts";
@@ -308,6 +315,7 @@ const tabs = [
   ["talk", "Talk"],
   ["memory", "Memory"],
   ["tasks", "Master tasks"],
+  ["changes", "Block changes"],
   ["spending", "Spending"],
   ["settings", "Settings"],
 ] as const;
@@ -350,6 +358,9 @@ function PlayerDetail({
       {tab === "tasks" ? (
         <Tasks family={family} player={player} refresh={refresh} />
       ) : null}
+      {tab === "changes" ? (
+        <BlockChangesTab key={player.id} family={family} player={player} />
+      ) : null}
       {tab === "spending" ? (
         <SpendingTab family={family} player={player} />
       ) : null}
@@ -357,6 +368,99 @@ function PlayerDetail({
         <Settings family={family} player={player} refresh={refresh} />
       ) : null}
     </>
+  );
+}
+
+type BlockChange = AiPlayerBlockJournal["changes"][number];
+function BlockChangesTab({
+  family,
+  player,
+}: {
+  family: Family;
+  player: AiPlayerView;
+}) {
+  const api = aiPlayerClient(family.organization, family.csrf);
+  const latest = usePolled(
+    () => api.blockJournal(player.id),
+    30000,
+    family.lost,
+  );
+  const [view, setView] = useState<BlockChangesView<BlockChange> | null>(null);
+  const [status, setStatus] = useState<ActionStatus>(idle);
+  useEffect(() => {
+    const page = latest.value;
+    if (page) setView((current) => mergeBlockChanges(current, page, "latest"));
+  }, [latest.value]);
+  if (!view)
+    return (
+      <Card>
+        <p className="fam-quiet">
+          {latest.failed ? "We couldn't load the block changes." : "Loading…"}
+        </p>
+      </Card>
+    );
+  const rows = view.rows;
+  const more = view.next;
+  async function loadOlder() {
+    if (!more) return;
+    setStatus({ kind: "working", text: "Loading older changes…" });
+    try {
+      const page = await api.blockJournal(player.id, more);
+      // A refresh may have restarted the list meanwhile; this page then belongs to
+      // the old list, and merging it would leave a gap.
+      setView((current) =>
+        current?.next === more
+          ? mergeBlockChanges(current, page, "older")
+          : current,
+      );
+      setStatus(idle);
+    } catch (error) {
+      setStatus({ kind: "failed", text: friendly(error) });
+    }
+  }
+  return (
+    <Card title="Blocks it changed">
+      <p>
+        Every block {player.name} breaks or places is listed here, newest first,
+        with what it was doing. Use it to find and repair anything you don't
+        want.
+      </p>
+      {rows.length === 0 ? (
+        <p className="fam-quiet">No block changes yet.</p>
+      ) : (
+        <table className="fam-table">
+          <thead>
+            <tr>
+              <th scope="col">When</th>
+              <th scope="col">What</th>
+              <th scope="col">Where (x, y, z)</th>
+              <th scope="col">Doing</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.seq}>
+                <td>{ago(c.at)}</td>
+                <td>{describeBlockChange(c)}</td>
+                <td>{blockPlace(c)}</td>
+                <td>{c.task}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {more ? (
+        <button
+          type="button"
+          className="fam-button"
+          onClick={() => void loadOlder()}
+          disabled={status.kind === "working"}
+        >
+          Show older changes
+        </button>
+      ) : null}
+      <StatusLine status={status} />
+    </Card>
   );
 }
 
