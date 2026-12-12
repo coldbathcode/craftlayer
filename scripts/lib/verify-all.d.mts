@@ -5,6 +5,8 @@ export interface StepCall {
   args: string[];
   cwd: string;
   env: Env;
+  /** Set for steps, never for the cleanup. */
+  signal?: AbortSignal;
 }
 export declare const steps: string[];
 export declare const stackSteps: Set<string>;
@@ -18,8 +20,9 @@ export declare function verifyAll(options: {
   project: string;
   directory: string;
   port: number;
-  exec: (call: StepCall) => number;
+  exec: (call: StepCall) => number | Promise<number>;
   readCredentials: (directory: string) => Env;
   removeDirectory: (directory: string) => void;
   log?: (line: string) => void;
-}): string[];
+  signal?: AbortSignal | undefined;
+}): Promise<string[]>;
