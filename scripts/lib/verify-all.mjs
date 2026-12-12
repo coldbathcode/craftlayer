@@ -5,6 +5,7 @@ import { checkedInComposeEnv } from "./compose-file.mjs";
 /** Every check hosted CI runs across its jobs, in CI order. */
 export const steps = [
   "audit:prod",
+  "sbom:prod",
   "check",
   "build",
   "test:db",

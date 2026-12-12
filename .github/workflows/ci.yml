@@ -22,6 +22,26 @@ jobs:
       # advisories in production dependencies are printed in full and fail the
       # job; lower severities appear only in the summary counts.
       - run: pnpm audit:prod
+  production-sbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      # pnpm list and pnpm licenses read installed manifests, so this job installs.
+      # The script fails when the inventory is empty or a component is incomplete.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm sbom:prod
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: production-sbom
+          path: sbom/craftlayer-prod.cdx.json
+          if-no-files-found: error
+          retention-days: 90
   management-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
