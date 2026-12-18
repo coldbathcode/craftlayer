@@ -14,3 +14,6 @@ overrides:
   # parents only call `v4()`, which uuid 11 exports for ESM and CommonJS.
   "@azure/msal-node>uuid": 11.1.1
   "yggdrasil>uuid": 11.1.1
+  # GHSA-rfgr-cjwv-66j6: bullmq 6.5.3 pins semver 7.8.5 exactly. Every other
+  # parent accepts 7.8.6 in its own range. Drop this once bullmq does.
+  "bullmq>semver": 7.8.6
